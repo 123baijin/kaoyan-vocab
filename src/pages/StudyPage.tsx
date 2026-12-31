@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  BookmarkCheck,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eye,
+  Flame,
   HelpCircle,
+  History,
   Layers,
   List,
   Loader2,
@@ -23,12 +27,14 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { FlashCard } from '../components/FlashCard';
+import { PhraseStudyView } from '../components/PhraseStudyView';
 import { SkimCard } from '../components/SkimCard';
 import {
   UnitControlsBar,
   UnitDirectoryDrawer,
   UnitWordlistDrawer,
 } from '../components/UnitPanel';
+import { WordDeepDiveModal } from '../components/WordDeepDiveModal';
 import type {
   RatingValue,
   ReadingSubMode,
@@ -58,6 +64,10 @@ interface StudyPageProps {
   colorPos: boolean;
   senseDividerBar?: boolean;
   senseColorBubbles?: boolean;
+  showEtymology?: boolean;
+  showPhrases?: boolean;
+  studyPhraseMode?: boolean;
+  hardDrillIds?: number[];
   onUpdateStudyPrefs: (patch: {
     study_deck?: string;
     study_reading?: boolean;
@@ -72,7 +82,12 @@ interface StudyPageProps {
     color_pos?: boolean;
     sense_divider_bar?: boolean;
     sense_color_bubbles?: boolean;
+    show_etymology?: boolean;
+    show_phrases?: boolean;
+    study_phrase_mode?: boolean;
   }) => void;
+  onClearHardDrill?: () => void;
+  onGoStatsHardWords?: () => void;
   onToggleFocusMode?: () => void;
   onMistakesUpdated: (count: number) => void;
   onCardReviewed: () => void;
@@ -155,7 +170,13 @@ export function StudyPage({
   colorPos,
   senseDividerBar = true,
   senseColorBubbles = true,
+  showEtymology = false,
+  showPhrases = false,
+  studyPhraseMode = false,
+  hardDrillIds,
   onUpdateStudyPrefs,
+  onClearHardDrill,
+  onGoStatsHardWords,
   onToggleFocusMode,
   onMistakesUpdated,
   onCardReviewed,
@@ -181,6 +202,8 @@ export function StudyPage({
   const [showDirectory, setShowDirectory] = useState(false);
   const [showWordlist, setShowWordlist] = useState(false);
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+  const [deepDiveWordId, setDeepDiveWordId] = useState<number | null>(null);
+  const [phraseRefresh, setPhraseRefresh] = useState(0);
 
   const cardStartRef = useRef<number>(Date.now());
   const unitSkimPoolRef = useRef<StudyItem[]>([]);
@@ -201,8 +224,9 @@ export function StudyPage({
       ? 'spelling'
       : 'reading';
 
+  const hardDrillActive = Boolean(hardDrillIds && hardDrillIds.length > 0);
   const effectiveSkimMode: ReadingSubMode = readingEnabled ? readingSubmode : 'normal';
-  const isSkimMode = readingEnabled && effectiveSkimMode === 'skim';
+  const isSkimMode = !hardDrillActive && readingEnabled && effectiveSkimMode === 'skim';
 
   const refreshUnitSummaries = useCallback(
     async (withWords = showWordlistRef.current) => {
@@ -233,6 +257,16 @@ export function StudyPage({
     const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
+      if (hardDrillIds && hardDrillIds.length > 0) {
+        const res = await api.getHardWordsQueue(hardDrillIds);
+        if (seq !== reqSeqRef.current) return;
+        setQueue(res.queue);
+        setMeta(null);
+        cardStartRef.current = Date.now();
+        unitSkimPoolRef.current = [];
+        return;
+      }
+
       const queuePromise = api.getQueue({
         deck,
         mode,
@@ -304,6 +338,7 @@ export function StudyPage({
     groupIndex,
     forceReviewUnit,
     isSkimMode,
+    hardDrillIds,
   ]);
 
   useEffect(() => {
@@ -316,7 +351,7 @@ export function StudyPage({
     setSkimRound(1);
     setUndoStack([]);
     setSkimUndoStack([]);
-  }, [deck, mode, effectiveSkimMode, groupEnabled, groupSize, groupIndex]);
+  }, [deck, mode, effectiveSkimMode, groupEnabled, groupSize, groupIndex, hardDrillIds]);
 
   const currentItem = queue[0] ?? null;
 
@@ -628,6 +663,12 @@ export function StudyPage({
     );
   }
 
+  function handlePhrasesSaved(wordId: number, rawPhrases: string) {
+    setQueue((prev) =>
+      prev.map((it) => (it.id === wordId ? { ...it, phrases: rawPhrases } : it))
+    );
+  }
+
   const totalSessionCards = sessionDone + queue.length;
   const pct = totalSessionCards > 0 ? Math.round((sessionDone / totalSessionCards) * 100) : 0;
 
@@ -638,7 +679,7 @@ export function StudyPage({
     groupMeta?.summary ?? units.find((u) => u.index === activeGroupIndex) ?? null;
 
   const unitBadge =
-    groupEnabled && totalSessionCards > 0
+    !hardDrillActive && groupEnabled && totalSessionCards > 0
       ? `第 ${activeGroupIndex} 组 · ${Math.min(sessionDone + 1, totalSessionCards)}/${totalSessionCards}`
       : undefined;
 
@@ -659,11 +700,15 @@ export function StudyPage({
         <div className="flex items-center justify-between gap-3 px-1">
           <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
             <span className="font-medium">
-              {groupEnabled && (
+              {hardDrillActive ? (
+                <strong className="text-rose-600 dark:text-rose-400 mr-1.5">
+                  顽固词专项
+                </strong>
+              ) : groupEnabled ? (
                 <strong className="text-[var(--accent)] mr-1.5">
                   第 {activeGroupIndex} 组
                 </strong>
-              )}
+              ) : null}
               <strong className="text-[var(--text-main)]">{sessionDone}</strong> /{' '}
               {totalSessionCards}
             </span>
@@ -699,15 +744,15 @@ export function StudyPage({
           <div className="md:hidden paper-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 min-w-0 truncate">
               <span className="font-bold text-[var(--accent)] truncate">
-                {deck === 'all' ? '全部词库' : deck}
+                {hardDrillActive ? '顽固词专项' : deck === 'all' ? '全部词库' : deck}
               </span>
-              {groupEnabled && (
+              {!hardDrillActive && groupEnabled && (
                 <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold shrink-0">
                   第{activeGroupIndex}组
                 </span>
               )}
               <span className="text-[var(--text-muted)] shrink-0">
-                · {isSkimMode ? '极速过词' : effectiveSkimMode === 'skimmed_only' ? '熟脸抽查' : 'FSRS'}
+                · {studyPhraseMode ? '高频短语模式' : hardDrillActive ? 'FSRS死磕' : isSkimMode ? '极速过词' : effectiveSkimMode === 'skimmed_only' ? '熟脸抽查' : 'FSRS'}
               </span>
               <span className="font-mono font-semibold text-[var(--text-main)] shrink-0">
                 {sessionDone}/{totalSessionCards}
@@ -770,6 +815,17 @@ export function StudyPage({
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {onGoStatsHardWords && (
+                <button
+                  onClick={onGoStatsHardWords}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-medium hover:border-rose-400 cursor-pointer transition-colors"
+                  title="查看反复遗忘的顽固词排行榜并专项死磕"
+                >
+                  <Flame className="w-3.5 h-3.5 text-rose-500" />
+                  顽固词榜
+                </button>
+              )}
+
               {onToggleFocusMode && (
                 <button
                   type="button"
@@ -896,6 +952,33 @@ export function StudyPage({
                   </span>
                 }
                 title="每个义项胶囊自动分配不同莫兰迪柔彩，舒适区分多个词义"
+              />
+
+              <span className="h-4 w-px bg-[var(--border-soft)] mx-0.5 hidden sm:inline-block" />
+
+              <TogglePill
+                label="前世今生"
+                checked={showEtymology}
+                onClick={() => onUpdateStudyPrefs({ show_etymology: !showEtymology })}
+                activeCls="bg-indigo-600 border-indigo-600 text-white"
+                icon={<History className="w-3 h-3" />}
+                title="开启后，卡片内自动显示 0ms 离线大词根家族与 AI 词源前世今生剖析"
+              />
+              <TogglePill
+                label="高频短语"
+                checked={showPhrases}
+                onClick={() => onUpdateStudyPrefs({ show_phrases: !showPhrases })}
+                activeCls="bg-emerald-600 border-emerald-600 text-white"
+                icon={<BookmarkCheck className="w-3 h-3" />}
+                title="开启后，卡片内直接展示该词的高频固定搭配与写作短语"
+              />
+              <TogglePill
+                label="短语模式"
+                checked={studyPhraseMode}
+                onClick={() => onUpdateStudyPrefs({ study_phrase_mode: !studyPhraseMode })}
+                activeCls="bg-violet-700 border-violet-700 text-white"
+                icon={<BookOpen className="w-3 h-3" />}
+                title="切换为专攻高频短语与固定搭配的独立刷词模式（支持分类与极速过短语）"
               />
             </div>
 
@@ -1031,11 +1114,15 @@ export function StudyPage({
             <div className="flex-1 min-w-44 space-y-1.5">
               <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
                 <span>
-                  {groupEnabled && (
+                  {hardDrillActive ? (
+                    <strong className="text-rose-600 dark:text-rose-400 mr-1.5">
+                      顽固词专项
+                    </strong>
+                  ) : groupEnabled ? (
                     <strong className="text-indigo-700 dark:text-indigo-300 mr-1.5">
                       第 {activeGroupIndex} 组
                     </strong>
-                  )}
+                  ) : null}
                   {isSkimMode ? `第 ${skimRound} 轮快过 ` : '本轮进度 '}
                   <strong className="text-[var(--text-main)]">{sessionDone}</strong> /{' '}
                   {totalSessionCards}
@@ -1100,8 +1187,38 @@ export function StudyPage({
         </>
       )}
 
-      {/* Card Area */}
-      {loading ? (
+      {/* Hard Word Drill Banner */}
+      {!studyPhraseMode && hardDrillIds && hardDrillIds.length > 0 && (
+        <div className="paper-card rounded-2xl px-4 py-2.5 border border-rose-300/80 dark:border-rose-800/70 bg-rose-50/75 dark:bg-rose-950/30 flex items-center justify-between gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-2 font-semibold text-rose-800 dark:text-rose-200">
+            <Flame className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>正在「顽固错词专项死磕」模式（本组 {hardDrillIds.length} 词）</span>
+          </div>
+          {onClearHardDrill && (
+            <button
+              type="button"
+              onClick={onClearHardDrill}
+              className="px-2.5 py-1 rounded-xl bg-[var(--bg-card)] border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 font-medium hover:border-rose-500 cursor-pointer"
+            >
+              退出专项，恢复常规队列
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Card Area OR Dedicated Phrase Mode */}
+      {studyPhraseMode ? (
+        <PhraseStudyView
+          accent={accent}
+          autoPronounce={autoPronounce}
+          focusMode={focusMode}
+          shortcutsDisabled={modalOpen || deepDiveWordId !== null}
+          refreshSignal={refreshSignal + phraseRefresh}
+          onExitPhraseMode={() => onUpdateStudyPrefs({ study_phrase_mode: false })}
+          onOpenDeepDive={(wid) => setDeepDiveWordId(wid)}
+          onNotify={onNotify}
+        />
+      ) : loading ? (
         <div className="paper-card rounded-3xl p-12 flex flex-col items-center justify-center gap-3 text-[var(--text-muted)]">
           <Loader2 className="w-7 h-7 animate-spin text-[var(--accent)]" />
           <span className="text-sm">
@@ -1122,14 +1239,19 @@ export function StudyPage({
             colorPos={colorPos}
             senseDividerBar={senseDividerBar}
             senseColorBubbles={senseColorBubbles}
+            showEtymology={showEtymology}
+            showPhrases={showPhrases}
             canUndo={skimUndoStack.length > 0}
             focusMode={focusMode}
-            shortcutsDisabled={modalOpen}
+            shortcutsDisabled={modalOpen || deepDiveWordId !== null}
             unitBadge={unitBadge}
             round={skimRound}
             onSkimNext={handleSkimNext}
             onMarkKnownEasy={() => handleRate(4)}
             onUndo={handleUndoSkim}
+            onMnemonicSaved={handleMnemonicSaved}
+            onPhrasesSaved={handlePhrasesSaved}
+            onNotify={onNotify}
           />
         ) : (
           <FlashCard
@@ -1140,13 +1262,16 @@ export function StudyPage({
             colorPos={colorPos}
             senseDividerBar={senseDividerBar}
             senseColorBubbles={senseColorBubbles}
+            showEtymology={showEtymology}
+            showPhrases={showPhrases}
             canUndo={undoStack.length > 0}
             focusMode={focusMode}
-            shortcutsDisabled={modalOpen}
+            shortcutsDisabled={modalOpen || deepDiveWordId !== null}
             onRate={handleRate}
             onUndo={handleUndo}
             onModeToggled={handleModeToggled}
             onMnemonicSaved={handleMnemonicSaved}
+            onPhrasesSaved={handlePhrasesSaved}
             onNotify={onNotify}
           />
         )
@@ -1157,7 +1282,9 @@ export function StudyPage({
           </div>
           <div className="space-y-1.5">
             <h3 className="text-xl font-bold">
-              {groupEnabled && (groupMeta?.totalWords ?? 0) === 0
+              {hardDrillActive
+                ? '本轮顽固词专项死磕已完成！'
+                : groupEnabled && (groupMeta?.totalWords ?? 0) === 0
                 ? '当前筛选条件下没有符合的词汇'
                 : groupEnabled && effectiveSkimMode === 'skimmed_only'
                 ? `第 ${activeGroupIndex} 组已混脸熟的词全部抽查完啦！`
@@ -1172,7 +1299,9 @@ export function StudyPage({
                 : '当前队列已全部刷完！'}
             </h3>
             <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto">
-              {groupEnabled && (groupMeta?.totalWords ?? 0) === 0
+              {hardDrillActive
+                ? '这批反复记不住的硬骨头已经过完一轮巩固复习，FSRS 已记录最新遗忘曲线。你可以再刷一遍或恢复常规背词队列。'
+                : groupEnabled && (groupMeta?.totalWords ?? 0) === 0
                 ? '例如「写作高频」全部属于拼写词，若关闭了上方「拼写词」开关则会显示为空，开启「拼写词」即可按组练习。'
                 : groupEnabled && effectiveSkimMode === 'normal'
                 ? '本组新词与到期复习已全部处理。你可以进入下一组，或随时打开「本组词表」、切换「极速过词」重新转一遍本组。'
@@ -1186,7 +1315,25 @@ export function StudyPage({
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {groupEnabled && effectiveSkimMode === 'normal' ? (
+            {hardDrillActive ? (
+              <>
+                <button
+                  onClick={loadQueue}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-rose-600 text-white text-sm font-medium hover:bg-rose-700 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  再刷一遍这批词
+                </button>
+                {onClearHardDrill && (
+                  <button
+                    onClick={onClearHardDrill}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-card)] text-sm font-medium hover:border-[var(--accent)] cursor-pointer"
+                  >
+                    退出专项，返回常规背词
+                  </button>
+                )}
+              </>
+            ) : groupEnabled && effectiveSkimMode === 'normal' ? (
               <>
                 {activeGroupIndex < totalGroups && (
                   <button
@@ -1265,16 +1412,29 @@ export function StudyPage({
                 用今日错词生成串烧短文
               </button>
             )}
-            <button
-              onClick={loadQueue}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-card)] text-sm font-medium hover:border-[var(--accent)] cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              刷新队列
-            </button>
+            {!hardDrillActive && (
+              <button
+                onClick={loadQueue}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-card)] text-sm font-medium hover:border-[var(--accent)] cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                刷新队列
+              </button>
+            )}
           </div>
         </div>
       )}
+
+      <WordDeepDiveModal
+        wordId={deepDiveWordId}
+        accent={accent}
+        onClose={() => setDeepDiveWordId(null)}
+        onWordMutated={() => {
+          setPhraseRefresh((n) => n + 1);
+          if (!studyPhraseMode) loadQueue();
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

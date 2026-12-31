@@ -32,6 +32,8 @@ import { splitSenses } from '../utils/meaning';
 
 interface StoryPageProps {
   accent: 'us' | 'uk';
+  preselectWordIds?: number[];
+  onClearPreselect?: () => void;
   onNotify: (msg: string, type?: 'ok' | 'err') => void;
 }
 
@@ -97,7 +99,12 @@ export function alignBilingualPairs(contentEn: string, contentZh: string): Story
   return pairs;
 }
 
-export function StoryPage({ accent, onNotify }: StoryPageProps) {
+export function StoryPage({
+  accent,
+  preselectWordIds,
+  onClearPreselect,
+  onNotify,
+}: StoryPageProps) {
   const [section, setSection] = useState<PageSection>('stories');
   const [days, setDays] = useState(1);
   const [mistakes, setMistakes] = useState<MistakeItem[]>([]);
@@ -156,6 +163,37 @@ export function StoryPage({ accent, onNotify }: StoryPageProps) {
   useEffect(() => {
     loadData();
   }, [days]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!preselectWordIds || preselectWordIds.length === 0) return;
+    api
+      .getHardWordsQueue(preselectWordIds)
+      .then((res) => {
+        if (res.queue.length === 0) return;
+        const asMistakes: MistakeItem[] = res.queue.map((w) => ({
+          id: w.id,
+          word: w.word,
+          phonetic: w.phonetic,
+          pos: w.pos,
+          meaning_cn: w.meaning_cn,
+          study_mode: w.study_mode,
+          deck: w.deck,
+          miss_count: Math.max(1, w.card.lapses || 1),
+          worst_rating: 1,
+          last_missed_at: new Date().toISOString(),
+        }));
+        setMistakes((prev) => {
+          const existingIds = new Set(asMistakes.map((m) => m.id));
+          return [...asMistakes, ...prev.filter((m) => !existingIds.has(m.id))];
+        });
+        setSelectedIds(asMistakes.slice(0, 15).map((m) => m.id));
+        setShowGenerator(true);
+        setSection('stories');
+        onNotify(`已选入 ${Math.min(15, asMistakes.length)} 个顽固词准备生成串烧短文`);
+        onClearPreselect?.();
+      })
+      .catch(() => {});
+  }, [preselectWordIds, onClearPreselect, onNotify]);
 
   function toggleSelect(id: number) {
     setSelectedIds((prev) =>

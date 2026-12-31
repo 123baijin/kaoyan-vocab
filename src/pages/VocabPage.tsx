@@ -3,6 +3,7 @@ import {
   CheckSquare,
   Edit3,
   FileUp,
+  History,
   Loader2,
   Plus,
   Search,
@@ -14,6 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
+import { WordDeepDiveModal } from '../components/WordDeepDiveModal';
+import {
+  extractDeepDive,
+  extractPlainMnemonic,
+  mergePlainMnemonic,
+} from '../local/deepDive';
 import type { StudyMode, WordItem } from '../types';
 import { speakWord } from '../utils/audio';
 import { cleanCjkText } from '../utils/meaning';
@@ -43,6 +50,8 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
   const [decks, setDecks] = useState<Array<{ deck: string; count: number }>>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [editing, setEditing] = useState<WordItem | null>(null);
+  const [editPlainMnemonic, setEditPlainMnemonic] = useState('');
+  const [deepDiveWordId, setDeepDiveWordId] = useState<number | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState('');
   const [importDeck, setImportDeck] = useState('自定义新词');
@@ -104,6 +113,10 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
     e.preventDefault();
     if (!editing) return;
     try {
+      const mergedMnemonic = mergePlainMnemonic(
+        editing.mnemonic_ai,
+        editPlainMnemonic
+      );
       const res = await api.updateWord(editing.id, {
         phonetic: editing.phonetic,
         pos: editing.pos,
@@ -111,7 +124,7 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
         meaning_detail: editing.meaning_detail,
         study_mode: editing.study_mode,
         user_note: editing.user_note,
-        mnemonic_ai: editing.mnemonic_ai,
+        mnemonic_ai: mergedMnemonic,
         priority: editing.priority,
       });
       setItems((prev) => prev.map((w) => (w.id === editing.id ? res.item : w)));
@@ -338,9 +351,14 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-muted)] text-[var(--text-muted)]">
                     {item.deck}
                   </span>
-                  {item.mnemonic_ai && (
+                  {extractPlainMnemonic(item.mnemonic_ai) && (
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
                       AI助记
+                    </span>
+                  )}
+                  {extractDeepDive(item.mnemonic_ai) && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                      前世今生
                     </span>
                   )}
                 </div>
@@ -369,7 +387,18 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditing(item)}
+                  onClick={() => setDeepDiveWordId(item.id)}
+                  className="p-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 cursor-pointer"
+                  title="查看前世今生、同根家族与高频短语"
+                >
+                  <History className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(item);
+                    setEditPlainMnemonic(extractPlainMnemonic(item.mnemonic_ai));
+                  }}
                   className="p-1.5 rounded-lg hover:bg-[var(--bg-muted)] text-[var(--text-muted)] cursor-pointer"
                   title="编辑详情"
                 >
@@ -505,11 +534,11 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
             </label>
 
             <label className="block space-y-1 text-xs">
-              <span className="text-[var(--text-muted)]">AI 助记缓存（可随时手动润色）</span>
+              <span className="text-[var(--text-muted)]">AI 助记缓存（可随时手动润色，前世今生图谱自动保留）</span>
               <textarea
                 rows={4}
-                value={editing.mnemonic_ai}
-                onChange={(e) => setEditing({ ...editing, mnemonic_ai: e.target.value })}
+                value={editPlainMnemonic}
+                onChange={(e) => setEditPlainMnemonic(e.target.value)}
                 className="w-full p-2.5 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-soft)]"
               />
             </label>
@@ -679,6 +708,14 @@ export function VocabPage({ accent, refreshSignal, onNotify }: VocabPageProps) {
           </form>
         </div>
       )}
+
+      <WordDeepDiveModal
+        wordId={deepDiveWordId}
+        accent={accent}
+        onClose={() => setDeepDiveWordId(null)}
+        onWordMutated={loadWords}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

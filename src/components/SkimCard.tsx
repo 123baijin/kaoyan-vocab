@@ -12,6 +12,8 @@ import { speakWord } from '../utils/audio';
 import { parseMeaningGroups } from '../utils/meaning';
 import { getPosPalette } from '../utils/posColors';
 import { MeaningRows, WordHeading } from './MeaningRows';
+import { WordEtymologyPanel } from './WordEtymologyPanel';
+import { WordPhrasesPanel } from './WordPhrasesPanel';
 
 interface SkimCardProps {
   item: StudyItem;
@@ -21,6 +23,8 @@ interface SkimCardProps {
   colorPos: boolean;
   senseDividerBar?: boolean;
   senseColorBubbles?: boolean;
+  showEtymology?: boolean;
+  showPhrases?: boolean;
   canUndo: boolean;
   focusMode?: boolean;
   shortcutsDisabled?: boolean;
@@ -29,6 +33,9 @@ interface SkimCardProps {
   onSkimNext: () => void;
   onMarkKnownEasy: () => void;
   onUndo: () => void;
+  onMnemonicSaved?: (wordId: number, mnemonic: string) => void;
+  onPhrasesSaved?: (wordId: number, rawPhrases: string) => void;
+  onNotify?: (msg: string, type?: 'ok' | 'err') => void;
 }
 
 export function SkimCard({
@@ -39,6 +46,8 @@ export function SkimCard({
   colorPos,
   senseDividerBar = true,
   senseColorBubbles = true,
+  showEtymology = false,
+  showPhrases = false,
   canUndo,
   focusMode = false,
   shortcutsDisabled = false,
@@ -47,6 +56,9 @@ export function SkimCard({
   onSkimNext,
   onMarkKnownEasy,
   onUndo,
+  onMnemonicSaved,
+  onPhrasesSaved,
+  onNotify,
 }: SkimCardProps) {
   const autoPronounceRef = useRef(autoPronounce);
   autoPronounceRef.current = autoPronounce;
@@ -111,8 +123,10 @@ export function SkimCard({
 
   function handlePointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse') return;
-    const tag = (e.target as HTMLElement).tagName;
+    const el = e.target as HTMLElement;
+    const tag = el.tagName;
     if (['INPUT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
+    if (el.closest('[data-no-skim-tap]')) return;
     dragStartRef.current = { x: e.clientX, y: e.clientY, active: true };
   }
 
@@ -220,6 +234,32 @@ export function SkimCard({
                 <span className="font-semibold text-amber-900 dark:text-amber-300">助记提示：</span>
                 <span>{item.mnemonic_book}</span>
               </div>
+            </div>
+          )}
+
+          {(showEtymology || showPhrases) && (
+            <div data-no-skim-tap className="space-y-3 pt-1">
+              {showEtymology && (
+                <WordEtymologyPanel
+                  wordId={item.id}
+                  wordText={item.word}
+                  mnemonicAi={item.mnemonic_ai}
+                  accent={accent}
+                  compact
+                  onMnemonicSaved={onMnemonicSaved}
+                  onNotify={onNotify ?? (() => {})}
+                />
+              )}
+              {showPhrases && (
+                <WordPhrasesPanel
+                  wordId={item.id}
+                  wordText={item.word}
+                  rawPhrases={item.phrases}
+                  compact
+                  onPhrasesUpdated={onPhrasesSaved}
+                  onNotify={onNotify ?? (() => {})}
+                />
+              )}
             </div>
           )}
         </div>

@@ -1,3 +1,4 @@
+import type { PhraseCategory, WordDeepDive, WordPhraseItem } from '../types';
 import { getSettingsMap } from './settingsStore';
 
 export type StoryStyle = 'kaoyan_reading' | 'tech_mechanical' | 'popular_science';
@@ -30,6 +31,7 @@ export interface WordPromptInput {
   pos?: string;
   meaning_cn: string;
   mnemonic_book?: string;
+  derivatives?: string;
   confusables?: string;
 }
 
@@ -365,4 +367,189 @@ export async function testLLMConnection(): Promise<{ ok: boolean; reply?: string
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+export function buildDeepDivePrompt(input: WordPromptInput): string {
+  return `请为考研英语备考者深度剖析以下单词的「前世今生」与「大词根家族」，帮助一次记牢一串词。
+
+目标单词：${input.word}
+音标：${input.phonetic || '无'}
+词性：${input.pos || '未知'}
+核心释义：${input.meaning_cn}
+${input.mnemonic_book ? `原书助记：${input.mnemonic_book}` : ''}
+${input.derivatives ? `原书派生词线索：${input.derivatives}` : ''}
+${input.confusables ? `原书易混词：${input.confusables}` : ''}
+
+请严格只返回一个 JSON 对象（不要输出多余解释），结构如下：
+{
+  "coreRoot": "核心词根写法与来源语（例如：-spect- / -spic-，来自拉丁语 specere）",
+  "rootMeaning": "词根最本质的物理动作或画面（3-10个字）",
+  "originStory": "【前世今生】100-180字中文，生动讲述这个词最早在古希腊/古罗马或生活场景里的画面，它是怎么一步步引申出今天学术/考研阅读里的含义的。",
+  "meaningEvolution": "【语义演进链】60-120字中文，用 原始意象 → 引申义 → 考研真题常考义/熟词僻义 的逻辑串联起该词的几个意思。",
+  "family": [
+    {
+      "word": "同根家族高频词（如 inspect）",
+      "breakdown": "构词拆解（如 in(向内) + spect(看)）",
+      "meaning": "简洁中文释义与考研常考点"
+    }
+  ]
+}
+
+要求：
+1. family 请精选 6～12 个最常出现在考研阅读/写作中的同根核心成员或关键派生词（优先挑词频高、最易考的词）。
+2. originStory 要有画面感，避免干巴巴复读释义；若该词没有明显拉丁/希腊词根（如原始日耳曼语本土词），请从其古英语本源+认知隐喻+核心反义/辨析族角度剖析，family 给出同源近亲词与常考衍生词。`;
+}
+
+export function parseDeepDiveResponse(raw: string): WordDeepDive | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    const familyRaw = Array.isArray(parsed.family)
+      ? parsed.family
+      : Array.isArray(parsed.members)
+        ? parsed.members
+        : [];
+    const family = familyRaw
+      .map((item) => {
+        if (!item || typeof item !== 'object') return null;
+        const row = item as Record<string, unknown>;
+        const word = String(row.word || '').trim();
+        if (!word) return null;
+        return {
+          word,
+          breakdown: String(row.breakdown || row.split || '').trim(),
+          meaning: String(row.meaning || row.meaning_cn || '').trim(),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const coreRoot = String(parsed.coreRoot || parsed.core_root || '').trim();
+    const rootMeaning = String(parsed.rootMeaning || parsed.root_meaning || '').trim();
+    const originStory = String(parsed.originStory || parsed.origin_story || '').trim();
+    const meaningEvolution = String(
+      parsed.meaningEvolution || parsed.meaning_evolution || ''
+    ).trim();
+
+    if (!originStory && !meaningEvolution && family.length === 0) return null;
+
+    return {
+      coreRoot: coreRoot || '词源脉络',
+      rootMeaning: rootMeaning || '核心意象',
+      originStory,
+      meaningEvolution,
+      family,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildPhrasesPrompt(input: WordPromptInput): string {
+  return `请为考研英语备考者提炼单词 "${input.word}" 最值得掌握的高频固定搭配、短语与写作表达。
+
+单词：${input.word}
+词性：${input.pos || '未知'}
+核心释义：${input.meaning_cn}
+
+请严格只返回一个 JSON 对象（不要有多余说明），格式如下：
+{
+  "phrases": [
+    {
+      "phrase": "英文短语/搭配（用小写规范形式，如 be attributed to / account for）",
+      "meaning": "简洁中文释义及考场提示（如介词搭配、被动语态特点）",
+      "category": "阅读高频 | 完形搭配 | 写作高分 | AI精选 四选一",
+      "example": "一句自然地道的考研难度短例句（10-18词）"
+    }
+  ]
+}
+
+要求：
+1. 生成 4～6 个真正高频、实用且不生僻的考研搭配或固定短语。
+2. 优先包含：阅读高频动宾/介词搭配、完形填空易考介词组合、大作文可用高亮搭配。
+3. category 必须严格从 "阅读高频"、"完形搭配"、"写作高分"、"AI精选" 中选择一个。`;
+}
+
+const VALID_PHRASE_CATEGORIES = new Set<PhraseCategory>([
+  '阅读高频',
+  '完形搭配',
+  '写作高分',
+  '红宝原书',
+  'AI精选',
+]);
+
+export function parsePhrasesResponse(raw: string, wordKey = 'word'): WordPhraseItem[] {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  const normalizeList = (rawArr: unknown): WordPhraseItem[] => {
+    if (!Array.isArray(rawArr)) return [];
+    const out: WordPhraseItem[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < rawArr.length; i++) {
+      const row = rawArr[i];
+      if (!row || typeof row !== 'object') continue;
+      const obj = row as Record<string, unknown>;
+      const phrase = String(obj.phrase || '').trim();
+      const meaning = String(obj.meaning || '').trim();
+      if (!phrase || !meaning) continue;
+      const key = phrase.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const rawCat = String(obj.category || '').trim() as PhraseCategory;
+      const category: PhraseCategory = VALID_PHRASE_CATEGORIES.has(rawCat)
+        ? rawCat
+        : 'AI精选';
+      const example = String(obj.example || '').trim();
+      out.push({
+        id: `ai-${wordKey}-${i}-${key.replace(/[^a-z0-9]+/g, '_').slice(0, 24)}`,
+        phrase,
+        meaning,
+        category,
+        ...(example ? { example } : {}),
+        source: 'ai',
+      });
+    }
+    return out;
+  };
+
+  const objStart = cleaned.indexOf('{');
+  const objEnd = cleaned.lastIndexOf('}');
+  if (objStart !== -1 && objEnd > objStart) {
+    try {
+      const parsed = JSON.parse(cleaned.slice(objStart, objEnd + 1)) as {
+        phrases?: unknown;
+        items?: unknown;
+      };
+      const list = normalizeList(parsed.phrases ?? parsed.items);
+      if (list.length > 0) return list;
+    } catch {
+      // fall through
+    }
+  }
+
+  const arrStart = cleaned.indexOf('[');
+  const arrEnd = cleaned.lastIndexOf(']');
+  if (arrStart !== -1 && arrEnd > arrStart) {
+    try {
+      return normalizeList(JSON.parse(cleaned.slice(arrStart, arrEnd + 1)));
+    } catch {
+      return [];
+    }
+  }
+
+  return [];
 }

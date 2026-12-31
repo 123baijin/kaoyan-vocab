@@ -130,6 +130,17 @@ export default function App() {
   const [senseColorBubbles, setSenseColorBubbles] = useState(
     () => localStorage.getItem('kv_sense_color_bubbles') !== '0'
   );
+  const [showEtymology, setShowEtymology] = useState(
+    () => localStorage.getItem('kv_show_etymology') === '1'
+  );
+  const [showPhrases, setShowPhrases] = useState(
+    () => localStorage.getItem('kv_show_phrases') === '1'
+  );
+  const [studyPhraseMode, setStudyPhraseMode] = useState(
+    () => localStorage.getItem('kv_study_phrase_mode') === '1'
+  );
+  const [hardDrillIds, setHardDrillIds] = useState<number[]>([]);
+  const [storyPreselectIds, setStoryPreselectIds] = useState<number[]>([]);
 
   const notify = useCallback((msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
@@ -236,6 +247,21 @@ export default function App() {
       const sc = s.sense_color_bubbles !== '0';
       setSenseColorBubbles(sc);
       localStorage.setItem('kv_sense_color_bubbles', sc ? '1' : '0');
+    }
+    if (s.show_etymology !== undefined) {
+      const se = s.show_etymology === '1';
+      setShowEtymology(se);
+      localStorage.setItem('kv_show_etymology', se ? '1' : '0');
+    }
+    if (s.show_phrases !== undefined) {
+      const sp = s.show_phrases === '1';
+      setShowPhrases(sp);
+      localStorage.setItem('kv_show_phrases', sp ? '1' : '0');
+    }
+    if (s.study_phrase_mode !== undefined) {
+      const pm = s.study_phrase_mode === '1';
+      setStudyPhraseMode(pm);
+      localStorage.setItem('kv_study_phrase_mode', pm ? '1' : '0');
     }
     if (s.ui_theme_enabled !== undefined) {
       const te = s.ui_theme_enabled !== '0';
@@ -409,6 +435,9 @@ export default function App() {
       color_pos?: boolean;
       sense_divider_bar?: boolean;
       sense_color_bubbles?: boolean;
+      show_etymology?: boolean;
+      show_phrases?: boolean;
+      study_phrase_mode?: boolean;
     }) => {
       const payload: Record<string, string> = {};
       if (patch.study_deck !== undefined) {
@@ -477,6 +506,21 @@ export default function App() {
         setSenseColorBubbles(patch.sense_color_bubbles);
         localStorage.setItem('kv_sense_color_bubbles', patch.sense_color_bubbles ? '1' : '0');
         payload.sense_color_bubbles = patch.sense_color_bubbles ? '1' : '0';
+      }
+      if (patch.show_etymology !== undefined) {
+        setShowEtymology(patch.show_etymology);
+        localStorage.setItem('kv_show_etymology', patch.show_etymology ? '1' : '0');
+        payload.show_etymology = patch.show_etymology ? '1' : '0';
+      }
+      if (patch.show_phrases !== undefined) {
+        setShowPhrases(patch.show_phrases);
+        localStorage.setItem('kv_show_phrases', patch.show_phrases ? '1' : '0');
+        payload.show_phrases = patch.show_phrases ? '1' : '0';
+      }
+      if (patch.study_phrase_mode !== undefined) {
+        setStudyPhraseMode(patch.study_phrase_mode);
+        localStorage.setItem('kv_study_phrase_mode', patch.study_phrase_mode ? '1' : '0');
+        payload.study_phrase_mode = patch.study_phrase_mode ? '1' : '0';
       }
       api.saveSettings(payload).catch(() => {});
     },
@@ -669,7 +713,13 @@ export default function App() {
             colorPos={colorPos}
             senseDividerBar={senseDividerBar}
             senseColorBubbles={senseColorBubbles}
+            showEtymology={showEtymology}
+            showPhrases={showPhrases}
+            studyPhraseMode={studyPhraseMode}
+            hardDrillIds={hardDrillIds}
             onUpdateStudyPrefs={updateStudyPrefs}
+            onClearHardDrill={() => setHardDrillIds([])}
+            onGoStatsHardWords={() => setActiveTab('stats')}
             onToggleFocusMode={toggleFocusMode}
             onMistakesUpdated={setTodayMistakes}
             onCardReviewed={handleCardReviewed}
@@ -680,7 +730,14 @@ export default function App() {
             onNotify={notify}
           />
         )}
-        {activeTab === 'stories' && <StoryPage accent={accent} onNotify={notify} />}
+        {activeTab === 'stories' && (
+          <StoryPage
+            accent={accent}
+            preselectWordIds={storyPreselectIds}
+            onClearPreselect={() => setStoryPreselectIds([])}
+            onNotify={notify}
+          />
+        )}
         {activeTab === 'vocab' && (
           <VocabPage accent={accent} refreshSignal={refreshSignal} onNotify={notify} />
         )}
@@ -690,7 +747,22 @@ export default function App() {
             onNotify={notify}
           />
         )}
-        {activeTab === 'stats' && <StatsPage />}
+        {activeTab === 'stats' && (
+          <StatsPage
+            accent={accent}
+            onStartDrillWords={(ids) => {
+              setHardDrillIds(ids);
+              updateStudyPrefs({ study_phrase_mode: false });
+              setActiveTab('study');
+              notify(`已开启顽固词专项死磕（${ids.length} 词）`);
+            }}
+            onSendToStory={(ids) => {
+              setStoryPreselectIds(ids);
+              setActiveTab('stories');
+            }}
+            onNotify={notify}
+          />
+        )}
         {activeTab === 'settings' && (
           <SettingsPage
             themeEnabled={uiThemeEnabled}

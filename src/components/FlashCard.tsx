@@ -15,12 +15,15 @@ import {
   Volume2,
 } from 'lucide-react';
 import { api } from '../api';
+import { extractPlainMnemonic, mergePlainMnemonic } from '../local/deepDive';
 import type { RatingValue, StudyItem, StudyMode } from '../types';
 import { speakSentence, speakWord } from '../utils/audio';
 import { cleanMeaningDetailForDisplay, parseMeaningGroups } from '../utils/meaning';
 import { getPosPalette } from '../utils/posColors';
 import { checkSpelling } from '../utils/spelling';
 import { MeaningRows, WordHeading } from './MeaningRows';
+import { WordEtymologyPanel } from './WordEtymologyPanel';
+import { WordPhrasesPanel } from './WordPhrasesPanel';
 
 interface FlashCardProps {
   item: StudyItem;
@@ -30,6 +33,8 @@ interface FlashCardProps {
   colorPos: boolean;
   senseDividerBar?: boolean;
   senseColorBubbles?: boolean;
+  showEtymology?: boolean;
+  showPhrases?: boolean;
   canUndo: boolean;
   focusMode?: boolean;
   shortcutsDisabled?: boolean;
@@ -37,6 +42,7 @@ interface FlashCardProps {
   onUndo: () => void;
   onModeToggled: (wordId: number, newMode: StudyMode) => void;
   onMnemonicSaved: (wordId: number, mnemonic: string) => void;
+  onPhrasesSaved?: (wordId: number, rawPhrases: string) => void;
   onNotify: (msg: string, type?: 'ok' | 'err') => void;
 }
 
@@ -80,6 +86,8 @@ export function FlashCard({
   colorPos,
   senseDividerBar = true,
   senseColorBubbles = true,
+  showEtymology = false,
+  showPhrases = false,
   canUndo,
   focusMode = false,
   shortcutsDisabled = false,
@@ -87,6 +95,7 @@ export function FlashCard({
   onUndo,
   onModeToggled,
   onMnemonicSaved,
+  onPhrasesSaved,
   onNotify,
 }: FlashCardProps) {
   const [flipped, setFlipped] = useState(false);
@@ -137,12 +146,14 @@ export function FlashCard({
     }
   }, [item.id, item.word]);
 
-  // Expand mnemonic panel when AI mnemonic is saved without flipping the card back
+  const plainMnemonic = extractPlainMnemonic(item.mnemonic_ai);
+
+  // Expand mnemonic panel when plain AI mnemonic is saved without flipping the card back
   useEffect(() => {
-    if (item.mnemonic_ai) {
+    if (plainMnemonic) {
       setShowMnemonic(true);
     }
-  }, [item.mnemonic_ai]);
+  }, [plainMnemonic]);
 
   const isSpelling = item.study_mode === 'spelling';
   const answerRevealed = isSpelling ? spellingChecked !== null : flipped;
@@ -160,7 +171,7 @@ export function FlashCard({
 
   async function handleLoadMnemonic(force = false) {
     setShowMnemonic(true);
-    if (!force && item.mnemonic_ai) return;
+    if (!force && plainMnemonic) return;
     setAiLoading(true);
     setPromptFallback(null);
     try {
@@ -181,8 +192,9 @@ export function FlashCard({
   async function handleSaveManualMnemonic() {
     if (!manualPaste.trim()) return;
     try {
-      await api.updateWord(item.id, { mnemonic_ai: manualPaste.trim() });
-      onMnemonicSaved(item.id, manualPaste.trim());
+      const merged = mergePlainMnemonic(item.mnemonic_ai, manualPaste.trim());
+      await api.updateWord(item.id, { mnemonic_ai: merged });
+      onMnemonicSaved(item.id, merged);
       setPromptFallback(null);
       setManualPaste('');
       onNotify('助记已存入本地数据库缓存');
@@ -653,20 +665,45 @@ export function FlashCard({
               </div>
             )}
 
+            {/* Etymology & Root Family Mode (toggled via study bar) */}
+            {showEtymology && (
+              <WordEtymologyPanel
+                wordId={item.id}
+                wordText={item.word}
+                mnemonicAi={item.mnemonic_ai}
+                accent={accent}
+                compact
+                onMnemonicSaved={onMnemonicSaved}
+                onNotify={onNotify}
+              />
+            )}
+
+            {/* High-Frequency Phrases Panel (toggled via study bar) */}
+            {showPhrases && (
+              <WordPhrasesPanel
+                wordId={item.id}
+                wordText={item.word}
+                rawPhrases={item.phrases}
+                compact
+                onPhrasesUpdated={onPhrasesSaved}
+                onNotify={onNotify}
+              />
+            )}
+
             {/* On-demand Cached AI Mnemonic Panel */}
             <div className="rounded-2xl border border-[var(--border-soft)] p-4 space-y-3 bg-[var(--bg-paper)]/60">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Sparkles className="w-4 h-4 text-[var(--accent)]" />
                   AI 深度助记（词根词缀 · 谐音 · 易混对比）
-                  {item.mnemonic_ai && (
+                  {plainMnemonic && (
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 font-medium">
                       已缓存
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {!item.mnemonic_ai ? (
+                  {!plainMnemonic ? (
                     <button
                       type="button"
                       onClick={() => handleLoadMnemonic(false)}
@@ -698,9 +735,9 @@ export function FlashCard({
                 </div>
               </div>
 
-              {showMnemonic && item.mnemonic_ai && (
+              {showMnemonic && plainMnemonic && (
                 <div className="text-sm leading-relaxed whitespace-pre-line text-[var(--text-main)] pt-1">
-                  {item.mnemonic_ai}
+                  {plainMnemonic}
                 </div>
               )}
 

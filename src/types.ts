@@ -46,6 +46,52 @@ export interface CardStateInfo {
   last_review_at: string | null;
 }
 
+export interface WordDeepDiveFamilyMember {
+  word: string;
+  breakdown?: string;
+  meaning: string;
+}
+
+export interface WordDeepDive {
+  coreRoot: string;
+  rootMeaning: string;
+  originStory: string;
+  meaningEvolution: string;
+  family: WordDeepDiveFamilyMember[];
+  updatedAt?: string;
+}
+
+export type PhraseCategory = '阅读高频' | '完形搭配' | '写作高分' | '红宝原书' | 'AI精选';
+
+export interface WordPhraseItem {
+  id: string;
+  phrase: string;
+  meaning: string;
+  category: PhraseCategory;
+  example?: string;
+  source: 'builtin' | 'book' | 'ai';
+}
+
+export interface OfflineRootFamilyMember {
+  id: number;
+  word: string;
+  phonetic: string;
+  pos: string;
+  meaning_cn: string;
+  deck: string;
+  studied: boolean;
+  skimmed: boolean;
+}
+
+export interface OfflineRootFamilyResult {
+  familyId: string;
+  displayRoot: string;
+  origin: string;
+  coreMeaning: string;
+  story: string;
+  members: OfflineRootFamilyMember[];
+}
+
 export interface WordItem {
   id: number;
   word: string;
@@ -144,6 +190,32 @@ export interface MistakeItem {
   last_missed_at: string;
 }
 
+export interface HardWordRankItem {
+  word: WordItem;
+  forgotCount: number;
+  hardCount: number;
+  totalReviews: number;
+  lapses: number;
+  difficulty: number;
+  painScore: number;
+  lastMissedAt: string | null;
+  hasDeepDive: boolean;
+  phraseCount: number;
+}
+
+export interface PhraseDeckItem {
+  id: string;
+  phrase: string;
+  meaning: string;
+  category: PhraseCategory;
+  example?: string;
+  source: 'builtin' | 'book' | 'ai';
+  anchorWord: string;
+  anchorWordId: number | null;
+  anchorPhonetic: string;
+  isHardWord: boolean;
+}
+
 export type StoryStyle = 'kaoyan_reading' | 'tech_mechanical' | 'popular_science';
 
 export interface StoryWordMeta {
@@ -240,6 +312,9 @@ export interface SettingsMap {
   color_pos: string;
   sense_divider_bar?: string;
   sense_color_bubbles?: string;
+  show_etymology?: string;
+  show_phrases?: string;
+  study_phrase_mode?: string;
   ui_theme_enabled?: string;
   ui_theme_preset?: UiThemePreset;
   ui_dynamic_gradient?: string;

@@ -2,7 +2,10 @@ import type {
   DeckCount,
   ExampleItem,
   GoldenSentenceItem,
+  HardWordRankItem,
   MistakeItem,
+  OfflineRootFamilyResult,
+  PhraseDeckItem,
   RatingValue,
   ReadingSubMode,
   SettingsMap,
@@ -15,8 +18,21 @@ import type {
   StudyMeta,
   StudyMode,
   WallpaperItem,
+  WordDeepDive,
   WordItem,
+  WordPhraseItem,
 } from '../types';
+import { KAOYAN_PHRASES, getBuiltinPhrasesForWord } from '../data/kaoyanPhrases';
+import { buildOfflineRootFamily } from '../data/rootFamilies';
+import {
+  cleanBookPhrases,
+  extractAiPhrases,
+  extractDeepDive,
+  extractPlainMnemonic,
+  mergeAiPhrases,
+  mergeDeepDive,
+  mergePlainMnemonic,
+} from './deepDive';
 import {
   localDb,
   type CardRecord,
@@ -34,12 +50,16 @@ import {
   serializeCard,
 } from './fsrs';
 import {
+  buildDeepDivePrompt,
   buildGoldenSentencesPrompt,
   buildMnemonicPrompt,
+  buildPhrasesPrompt,
   buildStoryPrompt,
   callLLM,
   hasConfiguredAICredentials,
+  parseDeepDiveResponse,
   parseGoldenSentencesResponse,
+  parsePhrasesResponse,
   parseStoryResponse,
   testLLMConnection,
   type GoldenSentenceDraft,
@@ -51,6 +71,52 @@ import { getBuiltinWallpapers } from './wallpapers';
 function clampGroupSize(raw: unknown): number {
   const n = Math.floor(Number(raw) || 50);
   return Math.min(200, Math.max(10, n));
+}
+
+function getCombinedPhrasesForWordRecord(w: WordRecord): WordPhraseItem[] {
+  const key = w.word_key || normalizeWordKey(w.word);
+  const builtin = getBuiltinPhrasesForWord(key);
+  const ai = extractAiPhrases(w.phrases);
+  const book = cleanBookPhrases(w.phrases, key);
+
+  const combined: WordPhraseItem[] = [];
+  const seen = new Set<string>();
+  for (const list of [ai, builtin, book]) {
+    for (const item of list) {
+      const norm = item.phrase.toLowerCase().replace(/\s+/g, ' ').trim();
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      combined.push(item);
+    }
+  }
+  return combined;
+}
+
+function computePainMetrics() {
+  const reviewStats = new Map<
+    number,
+    { forgotCount: number; hardCount: number; totalReviews: number; lastMissedAt: string | null }
+  >();
+  for (const l of localDb.reviewLogsById.values()) {
+    let entry = reviewStats.get(l.word_id);
+    if (!entry) {
+      entry = { forgotCount: 0, hardCount: 0, totalReviews: 0, lastMissedAt: null };
+      reviewStats.set(l.word_id, entry);
+    }
+    entry.totalReviews += 1;
+    if (l.rating === 1) {
+      entry.forgotCount += 1;
+      if (!entry.lastMissedAt || l.reviewed_at > entry.lastMissedAt) {
+        entry.lastMissedAt = l.reviewed_at;
+      }
+    } else if (l.rating === 2) {
+      entry.hardCount += 1;
+      if (!entry.lastMissedAt || l.reviewed_at > entry.lastMissedAt) {
+        entry.lastMissedAt = l.reviewed_at;
+      }
+    }
+  }
+  return reviewStats;
 }
 
 function matchesDeckAndMode(w: WordRecord, deck: string, mode: string): boolean {
@@ -1339,9 +1405,11 @@ export const localEngine = {
     const w = localDb.wordsById.get(wordId);
     if (!w) throw new Error('单词不存在');
 
-    if (!force && w.mnemonic_ai.trim().length > 0) {
+    const plainExisting = extractPlainMnemonic(w.mnemonic_ai);
+    if (!force && plainExisting.length > 0) {
       return {
         mnemonic: w.mnemonic_ai,
+        plainMnemonic: plainExisting,
         cached: true,
         updatedAt: w.mnemonic_ai_updated_at,
       };
@@ -1352,15 +1420,16 @@ export const localEngine = {
       return { needsApiKey: true, cached: false, prompt };
     }
 
-    const mnemonic = await callLLM(
+    const plain = await callLLM(
       prompt,
       '你是一位擅长考研英语词汇教学与词源学的导师，回答简洁清晰、重点突出。'
     );
+    const merged = mergePlainMnemonic(w.mnemonic_ai, plain);
     const nowIso = new Date().toISOString();
     await localDb.putWordAndCard(
       {
         ...w,
-        mnemonic_ai: mnemonic,
+        mnemonic_ai: merged,
         mnemonic_ai_updated_at: nowIso,
         updated_at: nowIso,
         user_modified: true,
@@ -1370,7 +1439,7 @@ export const localEngine = {
       false
     );
 
-    return { mnemonic, cached: false, updatedAt: nowIso };
+    return { mnemonic: merged, plainMnemonic: plain, cached: false, updatedAt: nowIso };
   },
 
   async getMistakes(days = 1) {
@@ -1884,5 +1953,413 @@ export const localEngine = {
     await localDb.ensureInitialized();
     await localDb.deleteCustomWallpaper(filename);
     return { deleted: true };
+  },
+
+  async getOfflineRootFamily(wordId: number): Promise<OfflineRootFamilyResult | null> {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    if (!w) return null;
+    return buildOfflineRootFamily(
+      w,
+      localDb.wordsById.values(),
+      (id) => localDb.cardsByWordId.get(id)
+    );
+  },
+
+  async getWordDeepDiveData(wordId: number): Promise<{
+    word: WordItem | null;
+    offlineFamily: OfflineRootFamilyResult | null;
+    deepDive: WordDeepDive | null;
+    phrases: WordPhraseItem[];
+  }> {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    const c = localDb.cardsByWordId.get(wordId);
+    if (!w || !c) {
+      return { word: null, offlineFamily: null, deepDive: null, phrases: [] };
+    }
+    return {
+      word: formatWordItem(w, c),
+      offlineFamily: buildOfflineRootFamily(
+        w,
+        localDb.wordsById.values(),
+        (id) => localDb.cardsByWordId.get(id)
+      ),
+      deepDive: extractDeepDive(w.mnemonic_ai),
+      phrases: getCombinedPhrasesForWordRecord(w),
+    };
+  },
+
+  async generateWordDeepDive(wordId: number, force = false): Promise<{
+    deepDive?: WordDeepDive;
+    mnemonicAi?: string;
+    cached: boolean;
+    needsApiKey?: boolean;
+    prompt?: string;
+    updatedAt?: string;
+  }> {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    if (!w) throw new Error('单词不存在');
+
+    const existing = extractDeepDive(w.mnemonic_ai);
+    if (!force && existing) {
+      return {
+        deepDive: existing,
+        mnemonicAi: w.mnemonic_ai,
+        cached: true,
+        updatedAt: existing.updatedAt || w.mnemonic_ai_updated_at,
+      };
+    }
+
+    const prompt = buildDeepDivePrompt(w);
+    if (!hasConfiguredAICredentials()) {
+      return { needsApiKey: true, cached: false, prompt };
+    }
+
+    const raw = await callLLM(
+      prompt,
+      '你是一位精通拉丁/希腊词源学与考研英语命题规律的双语词汇导师。请严格只返回 JSON 对象。'
+    );
+    const parsed = parseDeepDiveResponse(raw);
+    if (!parsed) {
+      throw new Error('AI 返回的词源格式解析失败，请稍后重试');
+    }
+
+    const nowIso = new Date().toISOString();
+    parsed.updatedAt = nowIso;
+    const merged = mergeDeepDive(w.mnemonic_ai, parsed);
+    await localDb.putWordAndCard(
+      {
+        ...w,
+        mnemonic_ai: merged,
+        mnemonic_ai_updated_at: w.mnemonic_ai_updated_at || nowIso,
+        updated_at: nowIso,
+        user_modified: true,
+      },
+      undefined,
+      true,
+      false
+    );
+
+    return { deepDive: parsed, mnemonicAi: merged, cached: false, updatedAt: nowIso };
+  },
+
+  async saveManualDeepDive(wordId: number, rawResponse: string) {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    if (!w) throw new Error('单词不存在');
+    const parsed = parseDeepDiveResponse(rawResponse);
+    if (!parsed) {
+      throw new Error('未能识别有效的词源 JSON，请确认完整粘贴了 AI 返回的 JSON 内容');
+    }
+    const nowIso = new Date().toISOString();
+    parsed.updatedAt = nowIso;
+    const merged = mergeDeepDive(w.mnemonic_ai, parsed);
+    await localDb.putWordAndCard(
+      {
+        ...w,
+        mnemonic_ai: merged,
+        mnemonic_ai_updated_at: w.mnemonic_ai_updated_at || nowIso,
+        updated_at: nowIso,
+        user_modified: true,
+      },
+      undefined,
+      true,
+      false
+    );
+    return { deepDive: parsed, mnemonicAi: merged, updatedAt: nowIso };
+  },
+
+  async getWordPhrases(wordId: number): Promise<WordPhraseItem[]> {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    if (!w) return [];
+    return getCombinedPhrasesForWordRecord(w);
+  },
+
+  async generateWordPhrases(wordId: number, force = false): Promise<{
+    phrases?: WordPhraseItem[];
+    rawPhrases?: string;
+    generatedCount?: number;
+    cached: boolean;
+    needsApiKey?: boolean;
+    prompt?: string;
+  }> {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    if (!w) throw new Error('单词不存在');
+
+    const existingAi = extractAiPhrases(w.phrases);
+    if (!force && existingAi.length > 0) {
+      return {
+        phrases: getCombinedPhrasesForWordRecord(w),
+        rawPhrases: w.phrases,
+        generatedCount: existingAi.length,
+        cached: true,
+      };
+    }
+
+    const prompt = buildPhrasesPrompt(w);
+    if (!hasConfiguredAICredentials()) {
+      return { needsApiKey: true, cached: false, prompt };
+    }
+
+    const raw = await callLLM(
+      prompt,
+      '你是一位考研英语教研专家，擅长提炼真题阅读、完形填空与写作中的高频地道搭配与固定短语。请严格只返回 JSON 对象。'
+    );
+    const parsed = parsePhrasesResponse(raw, w.word_key || normalizeWordKey(w.word));
+    if (parsed.length === 0) {
+      throw new Error('AI 返回的短语格式解析失败，请稍后重试');
+    }
+
+    const nowIso = new Date().toISOString();
+    const mergedRaw = mergeAiPhrases(w.phrases, parsed);
+    const updatedWord: WordRecord = {
+      ...w,
+      phrases: mergedRaw,
+      updated_at: nowIso,
+      user_modified: true,
+    };
+    await localDb.putWordAndCard(updatedWord, undefined, true, false);
+
+    return {
+      phrases: getCombinedPhrasesForWordRecord(updatedWord),
+      rawPhrases: mergedRaw,
+      generatedCount: parsed.length,
+      cached: false,
+    };
+  },
+
+  async saveManualPhrases(wordId: number, rawResponse: string) {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    if (!w) throw new Error('单词不存在');
+    const parsed = parsePhrasesResponse(rawResponse, w.word_key || normalizeWordKey(w.word));
+    if (parsed.length === 0) {
+      throw new Error('未能识别有效的短语 JSON，请确认完整粘贴了 AI 返回的 JSON 内容');
+    }
+    const nowIso = new Date().toISOString();
+    const mergedRaw = mergeAiPhrases(w.phrases, parsed);
+    const updatedWord: WordRecord = {
+      ...w,
+      phrases: mergedRaw,
+      updated_at: nowIso,
+      user_modified: true,
+    };
+    await localDb.putWordAndCard(updatedWord, undefined, true, false);
+    return {
+      phrases: getCombinedPhrasesForWordRecord(updatedWord),
+      rawPhrases: mergedRaw,
+      generatedCount: parsed.length,
+    };
+  },
+
+  async getHardWords(limit = 60): Promise<{ items: HardWordRankItem[]; totalStruggling: number }> {
+    await localDb.ensureInitialized();
+    const reviewStats = computePainMetrics();
+    const ranked: HardWordRankItem[] = [];
+
+    for (const w of localDb.wordsById.values()) {
+      const c = localDb.cardsByWordId.get(w.id);
+      if (!c) continue;
+      const st = reviewStats.get(w.id);
+      const forgotCount = st?.forgotCount ?? 0;
+      const hardCount = st?.hardCount ?? 0;
+      const totalReviews = st?.totalReviews ?? c.reps;
+      const lapses = c.lapses ?? 0;
+      const difficulty = c.difficulty ?? 0;
+
+      if (forgotCount === 0 && hardCount === 0 && lapses === 0) continue;
+
+      const painScore = Number(
+        (
+          forgotCount * 4 +
+          hardCount * 2 +
+          lapses * 3 +
+          Math.max(0, difficulty - 5) * 0.6
+        ).toFixed(1)
+      );
+      if (painScore <= 0) continue;
+
+      ranked.push({
+        word: formatWordItem(w, c),
+        forgotCount,
+        hardCount,
+        totalReviews,
+        lapses,
+        difficulty: Number(difficulty.toFixed(2)),
+        painScore,
+        lastMissedAt: st?.lastMissedAt ?? null,
+        hasDeepDive: Boolean(extractDeepDive(w.mnemonic_ai)),
+        phraseCount: getCombinedPhrasesForWordRecord(w).length,
+      });
+    }
+
+    ranked.sort((a, b) => {
+      if (b.painScore !== a.painScore) return b.painScore - a.painScore;
+      if (b.forgotCount !== a.forgotCount) return b.forgotCount - a.forgotCount;
+      if (b.lapses !== a.lapses) return b.lapses - a.lapses;
+      return b.difficulty - a.difficulty;
+    });
+
+    return {
+      items: ranked.slice(0, Math.max(1, limit)),
+      totalStruggling: ranked.length,
+    };
+  },
+
+  async getHardWordsQueue(wordIds: number[]): Promise<{ queue: StudyItem[] }> {
+    await localDb.ensureInitialized();
+    const settings = getSettingsMap();
+    const retention = Number(settings.request_retention) || 0.9;
+    const queue: StudyItem[] = [];
+    const seen = new Set<number>();
+
+    for (const wid of wordIds) {
+      if (seen.has(wid)) continue;
+      seen.add(wid);
+      const w = localDb.wordsById.get(wid);
+      const c = localDb.cardsByWordId.get(wid);
+      if (!w || !c) continue;
+      queue.push(formatStudyItem(w, c, retention));
+    }
+    return { queue };
+  },
+
+  async boostWordPriority(wordId: number, priority = 12) {
+    await localDb.ensureInitialized();
+    const w = localDb.wordsById.get(wordId);
+    const c = localDb.cardsByWordId.get(wordId);
+    if (!w || !c) throw new Error('单词不存在');
+    const nowIso = new Date().toISOString();
+    const updated: WordRecord = {
+      ...w,
+      priority: Math.max(w.priority, priority),
+      updated_at: nowIso,
+      user_modified: true,
+    };
+    await localDb.putWordAndCard(updated, undefined, true, false);
+    return { word: formatWordItem(updated, c) };
+  },
+
+  async getAllPhraseDeck(filter?: {
+    category?: string;
+    hardOnly?: boolean;
+    search?: string;
+  }): Promise<{ items: PhraseDeckItem[]; counts: Record<string, number> }> {
+    await localDb.ensureInitialized();
+    const reviewStats = computePainMetrics();
+    const hardWordIds = new Set<number>();
+    const wordsByKey = new Map<string, WordRecord>();
+
+    for (const w of localDb.wordsById.values()) {
+      wordsByKey.set(w.word_key || normalizeWordKey(w.word), w);
+      const c = localDb.cardsByWordId.get(w.id);
+      const st = reviewStats.get(w.id);
+      if (
+        (st && (st.forgotCount > 0 || st.hardCount > 0)) ||
+        (c && c.lapses > 0)
+      ) {
+        hardWordIds.add(w.id);
+      }
+    }
+
+    const allItems: PhraseDeckItem[] = [];
+    const seen = new Set<string>();
+
+    const pushItem = (item: PhraseDeckItem) => {
+      const key = `${item.anchorWord.toLowerCase()}::${item.phrase.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      allItems.push(item);
+    };
+
+    // 1. User's AI-generated phrases (tied to studied words)
+    for (const w of localDb.wordsById.values()) {
+      const isHard = hardWordIds.has(w.id);
+      for (const p of extractAiPhrases(w.phrases)) {
+        pushItem({
+          ...p,
+          anchorWord: w.word,
+          anchorWordId: w.id,
+          anchorPhonetic: w.phonetic,
+          isHardWord: isHard,
+        });
+      }
+    }
+
+    // 2. Curated offline Kaoyan high-frequency phrase bank
+    for (const kp of KAOYAN_PHRASES) {
+      const w = wordsByKey.get(kp.anchorWord);
+      pushItem({
+        id: kp.id,
+        phrase: kp.phrase,
+        meaning: kp.meaning,
+        category: kp.category,
+        example: kp.example,
+        source: 'builtin',
+        anchorWord: w ? w.word : kp.anchorWord,
+        anchorWordId: w ? w.id : null,
+        anchorPhonetic: w ? w.phonetic : '',
+        isHardWord: w ? hardWordIds.has(w.id) : false,
+      });
+    }
+
+    // 3. Cleaned phrases extracted from Hongbaoshu dataset
+    for (const w of localDb.wordsById.values()) {
+      const key = w.word_key || normalizeWordKey(w.word);
+      const isHard = hardWordIds.has(w.id);
+      for (const bp of cleanBookPhrases(w.phrases, key)) {
+        pushItem({
+          ...bp,
+          anchorWord: w.word,
+          anchorWordId: w.id,
+          anchorPhonetic: w.phonetic,
+          isHardWord: isHard,
+        });
+      }
+    }
+
+    const counts: Record<string, number> = {
+      all: allItems.length,
+      阅读高频: 0,
+      完形搭配: 0,
+      写作高分: 0,
+      AI精选: 0,
+      红宝原书: 0,
+      hardOnly: 0,
+    };
+    for (const item of allItems) {
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+      if (item.isHardWord) counts.hardOnly += 1;
+    }
+
+    const cat = filter?.category || 'all';
+    const q = (filter?.search || '').trim().toLowerCase();
+    const filtered = allItems.filter((item) => {
+      if (cat !== 'all' && item.category !== cat) return false;
+      if (filter?.hardOnly && !item.isHardWord) return false;
+      if (q) {
+        return (
+          item.phrase.toLowerCase().includes(q) ||
+          item.meaning.toLowerCase().includes(q) ||
+          item.anchorWord.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (a.isHardWord !== b.isHardWord) return a.isHardWord ? -1 : 1;
+      const srcRank = (s: PhraseDeckItem['source']) =>
+        s === 'ai' ? 0 : s === 'builtin' ? 1 : 2;
+      const sr = srcRank(a.source) - srcRank(b.source);
+      if (sr !== 0) return sr;
+      return a.phrase.localeCompare(b.phrase);
+    });
+
+    return { items: filtered, counts };
   },
 };
