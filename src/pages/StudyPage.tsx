@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   HelpCircle,
   Layers,
@@ -12,6 +14,7 @@ import {
   Palette,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Volume2,
@@ -177,6 +180,7 @@ export function StudyPage({
   const [loadingWords, setLoadingWords] = useState(false);
   const [showDirectory, setShowDirectory] = useState(false);
   const [showWordlist, setShowWordlist] = useState(false);
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
 
   const cardStartRef = useRef<number>(Date.now());
   const unitSkimPoolRef = useRef<StudyItem[]>([]);
@@ -421,6 +425,9 @@ export function StudyPage({
 
     cardStartRef.current = Date.now();
     onCardReviewed();
+    if (window.innerWidth < 768 && window.scrollY > 40) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
 
     try {
       const res = await api.skimWord({
@@ -546,6 +553,9 @@ export function StudyPage({
       );
     }
     cardStartRef.current = Date.now();
+    if (window.innerWidth < 768 && window.scrollY > 40) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
 
     try {
       const res = await api.submitReview({
@@ -685,6 +695,57 @@ export function StudyPage({
         </div>
       ) : (
         <>
+          {/* Compact Mobile Summary Bar (Portrait Phone Only) */}
+          <div className="md:hidden paper-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0 truncate">
+              <span className="font-bold text-[var(--accent)] truncate">
+                {deck === 'all' ? '全部词库' : deck}
+              </span>
+              {groupEnabled && (
+                <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold shrink-0">
+                  第{activeGroupIndex}组
+                </span>
+              )}
+              <span className="text-[var(--text-muted)] shrink-0">
+                · {isSkimMode ? '极速过词' : effectiveSkimMode === 'skimmed_only' ? '熟脸抽查' : 'FSRS'}
+              </span>
+              <span className="font-mono font-semibold text-[var(--text-main)] shrink-0">
+                {sessionDone}/{totalSessionCards}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileControlsOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-xs font-medium cursor-pointer ${
+                  mobileControlsOpen
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-muted)] border-[var(--border-soft)] text-[var(--text-main)]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>筛选</span>
+                {mobileControlsOpen ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
+              </button>
+              {onToggleFocusMode && (
+                <button
+                  type="button"
+                  onClick={onToggleFocusMode}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-soft)] text-xs font-medium text-[var(--text-main)] cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3 text-[var(--accent)]" />
+                  <span>专注</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className={mobileControlsOpen ? 'space-y-3' : 'hidden md:block space-y-3.5'}>
           {/* Deck Pills + Utility Actions */}
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1034,6 +1095,7 @@ export function StudyPage({
                 </span>
               </div>
             )}
+          </div>
           </div>
         </>
       )}

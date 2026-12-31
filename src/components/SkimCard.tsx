@@ -127,16 +127,16 @@ export function SkimCard({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20 md:pb-0">
       <div
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
-        className={`paper-card rounded-3xl p-5 sm:p-8 flex flex-col gap-5 touch-pan-y ${
-          focusMode ? 'min-h-[400px] sm:min-h-[450px]' : 'min-h-[380px] sm:min-h-[430px]'
+        className={`paper-card rounded-3xl p-3.5 sm:p-8 flex flex-col gap-3 sm:gap-5 touch-pan-y ${
+          focusMode ? 'min-h-0 sm:min-h-[450px]' : 'min-h-0 sm:min-h-[430px]'
         }`}
       >
         {/* Top Meta Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--border-soft)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 sm:pb-4 border-b border-[var(--border-soft)]">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--bg-muted)]">
               {item.deck}
@@ -192,7 +192,7 @@ export function SkimCard({
         </div>
 
         {/* Immediate Word + All Per-POS Meanings */}
-        <div className="flex-1 py-2 space-y-5">
+        <div className="flex-1 py-1 sm:py-2 space-y-3 sm:space-y-5">
           <WordHeading
             word={item.word}
             phonetic={item.phonetic}
@@ -202,7 +202,7 @@ export function SkimCard({
             colorPos={colorPos}
             primaryPosPalette={primaryPosPalette}
             showGloss
-            sizeCls="text-5xl sm:text-6xl"
+            sizeCls="text-[2.2rem] leading-tight sm:text-5xl lg:text-6xl"
             onSpeak={() => speakWord(item.word, accent)}
           />
 
@@ -225,11 +225,15 @@ export function SkimCard({
         </div>
       </div>
 
-      {/* Big One-Tap / Space-to-Advance Button */}
+      {/* Big One-Tap / Space-to-Advance Button (thumb-docked on portrait mobile) */}
       <button
         type="button"
         onClick={onSkimNext}
-        className="w-full py-4 px-6 rounded-2xl bg-[var(--accent)] accent-dynamic-bg hover:bg-[var(--accent-hover)] text-white font-bold text-base sm:text-lg shadow-sm flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] transition-all"
+        className={`fixed md:static left-3 right-3 z-20 ${
+          focusMode
+            ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+            : 'bottom-[calc(62px+env(safe-area-inset-bottom))]'
+        } md:w-full py-3.5 sm:py-4 px-6 rounded-2xl bg-[var(--accent)] accent-dynamic-bg hover:bg-[var(--accent-hover)] text-white font-bold text-[15px] sm:text-lg shadow-lg md:shadow-sm flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] transition-all`}
       >
         <span>记下脸熟 · 下一个</span>
         <kbd className="hidden sm:inline-block px-2 py-0.5 rounded-lg bg-white/20 text-xs font-mono">

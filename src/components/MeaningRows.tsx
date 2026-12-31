@@ -30,7 +30,7 @@ export function WordHeading({
   colorPos,
   primaryPosPalette,
   showGloss = true,
-  sizeCls = 'text-5xl sm:text-6xl',
+  sizeCls = 'text-[2.15rem] leading-tight sm:text-5xl lg:text-6xl',
   onSpeak,
 }: {
   word: string;
@@ -47,10 +47,10 @@ export function WordHeading({
   const morphemeInfo = analyzeMorphemes(word, mnemonicBook || '');
 
   return (
-    <div className="space-y-3 text-center">
-      <div className="flex items-center justify-center gap-3.5 flex-wrap">
+    <div className="space-y-1.5 sm:space-y-3 text-center">
+      <div className="flex items-center justify-center gap-2.5 sm:gap-3.5 flex-wrap">
         {colorMorphemes && morphemeInfo.hasSplit ? (
-          <h2 className={`font-serif-word ${sizeCls} font-bold tracking-tight`}>
+          <h2 className={`font-serif-word ${sizeCls} font-bold tracking-tight break-words max-w-full`}>
             {morphemeInfo.parts.map((part, i) => (
               <span key={i} className={MORPHEME_TEXT_CLS[part.role]}>
                 {part.text}
@@ -59,7 +59,7 @@ export function WordHeading({
           </h2>
         ) : (
           <h2
-            className={`font-serif-word ${sizeCls} font-bold tracking-tight ${
+            className={`font-serif-word ${sizeCls} font-bold tracking-tight break-words max-w-full ${
               colorPos ? primaryPosPalette.wordTextCls : ''
             }`}
           >
@@ -72,19 +72,19 @@ export function WordHeading({
             type="button"
             onClick={onSpeak}
             title="朗读发音 (快捷键 R)"
-            className="p-2.5 rounded-full bg-[var(--bg-muted)] hover:bg-[var(--accent)] hover:text-white transition-colors cursor-pointer"
+            className="p-2 sm:p-2.5 rounded-full bg-[var(--bg-muted)] hover:bg-[var(--accent)] hover:text-white transition-colors cursor-pointer shrink-0"
           >
-            <Volume2 className="w-5 h-5" />
+            <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
         )}
       </div>
 
       {(phonetic || pos) && (
-        <div className="text-sm sm:text-base text-[var(--text-muted)] flex items-center justify-center gap-2.5 flex-wrap">
+        <div className="text-xs sm:text-base text-[var(--text-muted)] flex items-center justify-center gap-2 sm:gap-2.5 flex-wrap">
           {phonetic && <span className="font-mono">{phonetic}</span>}
           {pos && (
             <span
-              className={`font-serif-word font-bold px-2.5 py-0.5 rounded-lg text-xs sm:text-sm ${
+              className={`font-serif-word font-bold px-2 sm:px-2.5 py-0.5 rounded-lg text-xs sm:text-sm ${
                 colorPos
                   ? primaryPosPalette.badgeCls
                   : 'bg-[var(--bg-muted)] text-[var(--text-main)]'
@@ -97,12 +97,12 @@ export function WordHeading({
       )}
 
       {colorMorphemes && morphemeInfo.hasSplit && (
-        <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs">
+        <div className="flex items-center justify-center gap-1 sm:gap-1.5 flex-wrap text-[11px] sm:text-xs">
           {morphemeInfo.parts.map((part, i) => (
             <span key={i} className="inline-flex items-center gap-1">
               {i > 0 && <span className="text-[var(--text-muted)]">+</span>}
               <span
-                className={`px-2 py-0.5 rounded-lg border font-medium whitespace-nowrap ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-lg border font-medium whitespace-nowrap ${
                   MORPHEME_BADGE_CLS[part.role]
                 }`}
               >
@@ -143,9 +143,15 @@ function SenseTextSegments({
         ) : seg.kind === 'paren' ? (
           <span
             key={sIdx}
-            className={`text-sm font-normal ${
+            className={`text-xs sm:text-sm font-normal break-words ${
               tintedBubble ? 'text-current opacity-75' : 'text-[var(--text-muted)]'
-            } ${seg.text.length <= 14 ? 'whitespace-nowrap' : ''}`}
+            } ${
+              seg.text.length <= 7
+                ? 'whitespace-nowrap'
+                : seg.text.length <= 14
+                ? 'sm:whitespace-nowrap'
+                : ''
+            }`}
           >
             {seg.text}
           </span>
@@ -169,7 +175,7 @@ export function MeaningRows({
   senseColorBubbles?: boolean;
 }) {
   return (
-    <div className="space-y-2.5 text-left">
+    <div className="space-y-2 sm:space-y-2.5 text-left">
       {groups.map((g, idx) => {
         const palette = getPosPalette(g.pos, g.isPolysemy);
         const senses = g.senses.length > 0 ? g.senses : [g.text];
@@ -178,7 +184,7 @@ export function MeaningRows({
         return (
           <div
             key={idx}
-            className={`flex items-start gap-3.5 rounded-2xl px-4 py-3 ${
+            className={`flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-3.5 rounded-2xl px-3 py-2 sm:px-4 sm:py-3 ${
               colorPos
                 ? palette.rowCls
                 : g.isPolysemy
@@ -187,7 +193,7 @@ export function MeaningRows({
             }`}
           >
             <span
-              className={`shrink-0 min-w-[3.75rem] whitespace-nowrap text-center px-3 py-1 rounded-xl font-serif-word font-extrabold text-sm sm:text-base tracking-wide mt-0.5 ${
+              className={`self-start shrink-0 sm:min-w-[3.75rem] whitespace-nowrap text-center px-2 py-0.5 sm:px-3 sm:py-1 rounded-lg sm:rounded-xl font-serif-word font-extrabold text-xs sm:text-base tracking-wide sm:mt-0.5 ${
                 colorPos
                   ? palette.badgeCls
                   : g.isPolysemy
@@ -198,7 +204,7 @@ export function MeaningRows({
               {g.pos}
             </span>
 
-            <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="flex-1 min-w-0 w-full space-y-1.5">
               {(g.phonetic || g.formNote) && (
                 <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
                   {g.phonetic && <span>{g.phonetic}</span>}
@@ -208,7 +214,7 @@ export function MeaningRows({
 
               {senseDividerBar ? (
                 <div className="overflow-x-clip py-0.5">
-                  <div className="flex flex-wrap items-center gap-y-2.5 -ml-[23px]">
+                  <div className="flex flex-wrap items-center gap-y-1.5 sm:gap-y-2.5 -ml-[17px] sm:-ml-[23px]">
                     {senses.map((sense, senseIdx) => {
                       const bubbleCls =
                         MORANDI_BUBBLE_PALETTE[
@@ -221,17 +227,17 @@ export function MeaningRows({
                         >
                           <span
                             aria-hidden="true"
-                            className={`w-[3px] h-5 rounded-full mx-[10px] shrink-0 ${barColorCls}`}
+                            className={`w-[3px] h-4 sm:h-5 rounded-full mx-[7px] sm:mx-[10px] shrink-0 ${barColorCls}`}
                           />
                           {senseColorBubbles ? (
                             <span
-                              className={`inline-flex flex-wrap items-baseline gap-x-1.5 px-3 py-1 rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.04)] max-w-[calc(100%-23px)] text-[1.08rem] sm:text-[1.22rem] font-bold leading-snug ${bubbleCls}`}
+                              className={`inline-flex flex-wrap items-baseline gap-x-1.5 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.04)] max-w-[calc(100%-17px)] sm:max-w-[calc(100%-23px)] text-[0.96rem] sm:text-[1.22rem] font-bold leading-snug ${bubbleCls}`}
                             >
                               <SenseTextSegments sense={sense} tintedBubble />
                             </span>
                           ) : (
                             <span
-                              className={`inline-flex flex-wrap items-baseline gap-x-1.5 py-0.5 max-w-[calc(100%-23px)] text-[1.1rem] sm:text-[1.26rem] font-bold leading-snug ${
+                              className={`inline-flex flex-wrap items-baseline gap-x-1.5 py-0.5 max-w-[calc(100%-17px)] sm:max-w-[calc(100%-23px)] text-[1rem] sm:text-[1.26rem] font-bold leading-snug ${
                                 colorPos ? palette.meaningTextCls : 'text-[var(--text-main)]'
                               }`}
                             >
@@ -244,7 +250,7 @@ export function MeaningRows({
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1.5 sm:gap-y-2">
                   {senses.map((sense, senseIdx) => {
                     const bubbleCls = senseColorBubbles
                       ? MORANDI_BUBBLE_PALETTE[
@@ -256,7 +262,7 @@ export function MeaningRows({
                     return (
                       <span
                         key={senseIdx}
-                        className={`inline-flex flex-wrap items-baseline gap-x-1.5 px-3 py-1 rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.04)] max-w-full text-[1.08rem] sm:text-[1.22rem] font-bold leading-snug ${bubbleCls}`}
+                        className={`inline-flex flex-wrap items-baseline gap-x-1.5 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.04)] max-w-full text-[0.96rem] sm:text-[1.22rem] font-bold leading-snug ${bubbleCls}`}
                       >
                         <SenseTextSegments
                           sense={sense}

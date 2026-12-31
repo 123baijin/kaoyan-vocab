@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kaoyan-vocab-pwa-v2';
+const CACHE_NAME = 'kaoyan-vocab-pwa-v3';
 
 const APP_SHELL_URLS = [
   './',

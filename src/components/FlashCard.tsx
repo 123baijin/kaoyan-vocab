@@ -327,7 +327,7 @@ export function FlashCard({
     .join(' ');
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24 md:pb-0">
       <div
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -339,8 +339,8 @@ export function FlashCard({
             : undefined,
           transition: dragOffset.dragging ? 'none' : 'transform 200ms ease',
         }}
-        className={`paper-card rounded-3xl p-5 sm:p-8 relative overflow-hidden touch-pan-y flex flex-col ${
-          focusMode ? 'min-h-[370px] sm:min-h-[420px]' : 'min-h-[350px] sm:min-h-[400px]'
+        className={`paper-card rounded-3xl p-3.5 sm:p-8 relative overflow-hidden touch-pan-y flex flex-col ${
+          focusMode ? 'min-h-0 sm:min-h-[420px]' : 'min-h-0 sm:min-h-[400px]'
         }`}
       >
         {swipeHint && (
@@ -352,7 +352,7 @@ export function FlashCard({
         )}
 
         {/* Top Meta Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--border-soft)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 sm:pb-4 border-b border-[var(--border-soft)]">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--bg-muted)]">
               {item.deck}
@@ -403,7 +403,7 @@ export function FlashCard({
         {/* Card Prompt Body */}
         {!isSpelling ? (
           /* READING MODE FRONT */
-          <div className="py-8 text-center space-y-4">
+          <div className="py-5 sm:py-8 text-center space-y-3 sm:space-y-4">
             <WordHeading
               word={item.word}
               phonetic={item.phonetic}
@@ -413,11 +413,12 @@ export function FlashCard({
               colorPos={colorPos}
               primaryPosPalette={primaryPosPalette}
               showGloss={flipped}
+              sizeCls="text-[2.2rem] leading-tight sm:text-5xl lg:text-6xl"
               onSpeak={() => speakWord(item.word, accent)}
             />
 
             {!flipped && (
-              <div className="pt-4">
+              <div className="hidden md:block pt-4">
                 <button
                   onClick={() => setFlipped(true)}
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[var(--accent)] text-white font-medium text-sm hover:bg-[var(--accent-hover)] transition-colors cursor-pointer shadow-sm"
@@ -430,7 +431,7 @@ export function FlashCard({
           </div>
         ) : (
           /* SPELLING MODE FRONT */
-          <div className="py-6 space-y-5 text-center">
+          <div className="py-4 sm:py-6 space-y-4 sm:space-y-5 text-center">
             <div className="w-full">
               <MeaningRows
                 groups={meaningGroups}
@@ -744,9 +745,35 @@ export function FlashCard({
         )}
       </div>
 
+      {/* Mobile Thumb-Docked Flip Button (before answer revealed in reading mode) */}
+      {!answerRevealed && !isSpelling && (
+        <div
+          className={`md:hidden fixed left-3 right-3 z-20 ${
+            focusMode
+              ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(62px+env(safe-area-inset-bottom))]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setFlipped(true)}
+            className="w-full py-3.5 px-6 rounded-2xl bg-[var(--accent)] accent-dynamic-bg text-white font-bold text-[15px] shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99]"
+          >
+            <Eye className="w-4 h-4" />
+            显示释义（点击卡片也可翻面）
+          </button>
+        </div>
+      )}
+
       {/* Rating Buttons (Always large one-handed touch targets on mobile + 1/2/3/4 hints on desktop) */}
       {answerRevealed && (
-        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+        <div
+          className={`fixed md:static left-3 right-3 z-20 ${
+            focusMode
+              ? 'bottom-[max(0.6rem,env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(60px+env(safe-area-inset-bottom))]'
+          } grid grid-cols-4 gap-1.5 sm:gap-3 bg-[var(--bg-paper)]/92 backdrop-blur-md p-1.5 rounded-2xl shadow-lg md:bg-transparent md:backdrop-blur-none md:p-0 md:shadow-none`}
+        >
           {RATING_BUTTONS.map((btn) => {
             const preview = item.nextIntervals[btn.rating];
             const isSuggested =
@@ -759,17 +786,17 @@ export function FlashCard({
                 key={btn.rating}
                 type="button"
                 onClick={() => onRate(btn.rating, isSpelling ? spellingInput : undefined)}
-                className={`rounded-2xl border py-3 sm:py-3.5 px-2 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-97 ${btn.cls} ${
+                className={`rounded-xl sm:rounded-2xl border py-2.5 sm:py-3.5 px-1 sm:px-2 flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-97 ${btn.cls} ${
                   isSuggested ? 'ring-2 ring-[var(--accent)] ring-offset-1' : ''
                 }`}
               >
-                <div className="flex items-center gap-1 font-bold text-sm sm:text-base">
+                <div className="flex items-center gap-1 font-bold text-xs sm:text-base">
                   <span>{btn.label}</span>
                   <kbd className="hidden sm:inline-block text-[10px] font-mono px-1 rounded bg-black/8 dark:bg-white/10">
                     {btn.keyHint}
                   </kbd>
                 </div>
-                <span className="text-[11px] opacity-85 font-medium">
+                <span className="text-[10px] sm:text-[11px] opacity-85 font-medium">
                   {preview?.label ?? ''}
                 </span>
               </button>

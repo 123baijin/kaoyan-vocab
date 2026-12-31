@@ -9,12 +9,14 @@ import {
   Layers,
   Loader2,
   Moon,
+  Plus,
   RefreshCw,
   Settings,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { SyncState, TabKey } from '../types';
 import { QuickAddBar } from './QuickAddBar';
 
@@ -63,12 +65,14 @@ export function Layout({
   onNotify,
   children,
 }: LayoutProps) {
+  const [mobileQuickAddOpen, setMobileQuickAddOpen] = useState(false);
+
   if (focusMode) {
     return (
       <div className="min-h-screen flex flex-col">
         <main
-          className={`flex-1 px-4 sm:px-6 pt-5 sm:pt-8 max-w-5xl w-full mx-auto ${
-            extraBottomSpace ? 'pb-40 md:pb-36' : 'pb-20'
+          className={`flex-1 px-2.5 sm:px-6 pt-3 sm:pt-8 max-w-5xl w-full mx-auto ${
+            extraBottomSpace ? 'pb-40 md:pb-36' : 'pb-24 md:pb-20'
           }`}
         >
           {children}
@@ -218,29 +222,59 @@ export function Layout({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Top Header with Quick-Add + Sync Pill */}
-        <header className="sticky top-0 z-30 border-b border-[var(--border-soft)] bg-[var(--bg-paper)]/92 backdrop-blur-md px-3 sm:px-6 py-2.5">
-          <div className="max-w-6xl mx-auto flex items-center gap-2">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-soft)] bg-[var(--bg-paper)]/92 backdrop-blur-md px-2.5 sm:px-6 py-1.5 sm:py-2.5">
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
             <div className="md:hidden flex items-center gap-1.5 shrink-0">
               <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />
               <span className="font-bold text-sm">红宝研词</span>
             </div>
-            <div className="flex-1 min-w-0 flex justify-center md:justify-start">
+            <div className="hidden md:flex flex-1 min-w-0 justify-start">
               <QuickAddBar onWordAdded={onWordAdded} onNotify={onNotify} />
             </div>
-            {renderSyncPill()}
-            <button
-              onClick={onToggleDark}
-              className="md:hidden p-2 rounded-xl bg-[var(--bg-muted)] text-[var(--text-muted)] shrink-0"
-              aria-label="切换深浅色主题"
-            >
-              {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileQuickAddOpen((v) => !v)}
+                className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                  mobileQuickAddOpen
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-muted)] border-[var(--border-soft)] text-[var(--text-main)]'
+                }`}
+              >
+                {mobileQuickAddOpen ? (
+                  <X className="w-3.5 h-3.5" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
+                )}
+                <span>录词</span>
+              </button>
+              {renderSyncPill()}
+              <button
+                onClick={onToggleDark}
+                className="md:hidden p-1.5 rounded-xl bg-[var(--bg-muted)] text-[var(--text-muted)] shrink-0"
+                aria-label="切换深浅色主题"
+              >
+                {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
+
+          {mobileQuickAddOpen && (
+            <div className="md:hidden max-w-6xl mx-auto pt-2 pb-0.5">
+              <QuickAddBar
+                onWordAdded={(word) => {
+                  onWordAdded(word);
+                  setMobileQuickAddOpen(false);
+                }}
+                onNotify={onNotify}
+              />
+            </div>
+          )}
         </header>
 
         <main
-          className={`flex-1 px-3 sm:px-6 py-4 sm:py-6 max-w-6xl w-full mx-auto ${
-            extraBottomSpace ? 'pb-52 md:pb-56' : 'pb-24 md:pb-12'
+          className={`flex-1 px-2.5 sm:px-6 py-2.5 sm:py-6 max-w-6xl w-full mx-auto ${
+            extraBottomSpace ? 'pb-52 md:pb-56' : 'pb-28 md:pb-12'
           }`}
         >
           {children}
