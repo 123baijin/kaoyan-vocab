@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-paper: #faf7f2;
+    --bg-card: #ffffff;
+    --bg-muted: #f2ece2;
+    --text-main: #1f1a17;
+    --text-muted: #6e645b;
+    --border-soft: #e6ded3;
+    --accent: #9e2a2b;
+    --accent-hover: #7c1d1e;
+    --accent-gradient: linear-gradient(120deg, #9e2a2b, #b84239, #c46d45);
+    --glass-card-rgb: 255, 253, 249;
+    --glass-muted-rgb: 242, 236, 226;
+    --glass-chrome-rgb: 255, 252, 246;
+    --card-bg-alpha: 0.86;
+  }
+
+  .dark {
+    --bg-paper: #161412;
+    --bg-card: #211d1a;
+    --bg-muted: #2c2723;
+    --text-main: #f3eee8;
+    --text-muted: #a69b90;
+    --border-soft: #36302b;
+    --accent: #d45d5e;
+    --accent-hover: #e07677;
+    --accent-gradient: linear-gradient(120deg, #d45d5e, #e07c64, #c9835b);
+    --glass-card-rgb: 28, 24, 21;
+    --glass-muted-rgb: 44, 39, 35;
+    --glass-chrome-rgb: 24, 21, 18;
+  }
+
+  body {
+    background-color: var(--bg-paper);
+    color: var(--text-main);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    overscroll-behavior-y: contain;
+    transition: background-color 240ms ease, color 200ms ease;
+  }
+}
+
+.font-serif-word {
+  font-family: Georgia, "Times New Roman", "Noto Serif", serif;
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.paper-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-soft);
+  box-shadow: 0 4px 20px -6px rgba(31, 26, 23, 0.08);
+  transition: background-color 240ms ease, border-color 240ms ease;
+}
+
+.muted-surface {
+  background-color: var(--bg-muted);
+  border: 1px solid var(--border-soft);
+}
+
+/* Smooth Wallpaper Crossfade */
+@keyframes wallpaperFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.wallpaper-fade-in {
+  animation: wallpaperFadeIn 650ms ease-out forwards;
+}
+
+/* Google / Aurora Ambient Flowing Gradients */
+@keyframes ambientDriftA {
+  0% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(8%, 6%, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-2%, 9%, 0) scale(1.04);
+  }
+}
+
+@keyframes ambientDriftB {
+  0% {
+    transform: translate3d(4%, 3%, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-9%, -5%, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(6%, -7%, 0) scale(1.1);
+  }
+}
+
+@keyframes ambientDriftC {
+  0% {
+    transform: translate3d(-3%, 4%, 0) scale(0.98);
+  }
+  50% {
+    transform: translate3d(7%, -6%, 0) scale(1.14);
+  }
+  100% {
+    transform: translate3d(-5%, -2%, 0) scale(1.03);
+  }
+}
+
+@keyframes ambientDriftD {
+  0% {
+    transform: translate3d(2%, -4%, 0) scale(1.06);
+  }
+  50% {
+    transform: translate3d(-6%, 7%, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(4%, 3%, 0) scale(1.08);
+  }
+}
+
+@keyframes accentFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.ambient-orb-1 {
+  animation: ambientDriftA 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.ambient-orb-2 {
+  animation: ambientDriftB 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.ambient-orb-3 {
+  animation: ambientDriftC 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.ambient-orb-4 {
+  animation: ambientDriftD 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+html[data-dynamic-gradient="1"] .accent-dynamic-bg {
+  background-image: var(--accent-gradient);
+  background-size: 220% 220%;
+  animation: accentFlow 9s ease infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-orb-1,
+  .ambient-orb-2,
+  .ambient-orb-3,
+  .ambient-orb-4,
+  html[data-dynamic-gradient="1"] .accent-dynamic-bg {
+    animation: none;
+  }
+}
+
+/* Shared Frosted-Glass Surfaces for Both Wallpaper & Dynamic Ambient Modes */
+.wallpaper-active,
+.wallpaper-active body,
+.ambient-active,
+.ambient-active body {
+  background-color: transparent !important;
+}
+
+.wallpaper-active .paper-card {
+  background-color: rgba(var(--glass-card-rgb), var(--card-bg-alpha, 0.86));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: color-mix(in srgb, var(--border-soft) 72%, transparent);
+  box-shadow: 0 12px 34px -10px rgba(31, 26, 23, 0.16);
+}
+
+.ambient-active .paper-card {
+  background-color: rgba(var(--glass-card-rgb), 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-color: color-mix(in srgb, var(--border-soft) 76%, transparent);
+  box-shadow: 0 8px 28px -8px rgba(31, 26, 23, 0.08);
+}
+
+.wallpaper-active .muted-surface,
+.ambient-active .muted-surface {
+  background-color: rgba(var(--glass-muted-rgb), 0.74);
+}
+
+.wallpaper-active aside,
+.wallpaper-active header,
+.wallpaper-active nav.md\:hidden {
+  background-color: rgba(var(--glass-chrome-rgb), 0.82) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.ambient-active aside,
+.ambient-active header,
+.ambient-active nav.md\:hidden {
+  background-color: rgba(var(--glass-chrome-rgb), 0.78) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}

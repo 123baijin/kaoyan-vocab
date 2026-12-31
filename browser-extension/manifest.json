@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "红宝研词 · 网页极速生词抓取 (PWA版)",
+  "version": "2.0.0",
+  "description": "划词或按 Alt+S 一键抓取英文生词及所在上下文句子，自动跳转/唤醒红宝研词 PWA 入库并云同步。",
+  "permissions": ["contextMenus", "storage", "tabs"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "红宝研词 · 极速抓词"
+  }
+}

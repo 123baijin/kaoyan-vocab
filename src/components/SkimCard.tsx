@@ -1,0 +1,242 @@
+import { useEffect, useRef } from 'react';
+import {
+  ArrowRight,
+  BookMarked,
+  CheckCheck,
+  Layers,
+  RotateCcw,
+  Zap,
+} from 'lucide-react';
+import type { StudyItem } from '../types';
+import { speakWord } from '../utils/audio';
+import { parseMeaningGroups } from '../utils/meaning';
+import { getPosPalette } from '../utils/posColors';
+import { MeaningRows, WordHeading } from './MeaningRows';
+
+interface SkimCardProps {
+  item: StudyItem;
+  accent: 'us' | 'uk';
+  autoPronounce: boolean;
+  colorMorphemes: boolean;
+  colorPos: boolean;
+  senseDividerBar?: boolean;
+  senseColorBubbles?: boolean;
+  canUndo: boolean;
+  focusMode?: boolean;
+  shortcutsDisabled?: boolean;
+  unitBadge?: string;
+  round?: number;
+  onSkimNext: () => void;
+  onMarkKnownEasy: () => void;
+  onUndo: () => void;
+}
+
+export function SkimCard({
+  item,
+  accent,
+  autoPronounce,
+  colorMorphemes,
+  colorPos,
+  senseDividerBar = true,
+  senseColorBubbles = true,
+  canUndo,
+  focusMode = false,
+  shortcutsDisabled = false,
+  unitBadge,
+  round = 1,
+  onSkimNext,
+  onMarkKnownEasy,
+  onUndo,
+}: SkimCardProps) {
+  const autoPronounceRef = useRef(autoPronounce);
+  autoPronounceRef.current = autoPronounce;
+  const accentRef = useRef(accent);
+  accentRef.current = accent;
+  const dragStartRef = useRef<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
+
+  useEffect(() => {
+    if (autoPronounceRef.current) {
+      speakWord(item.word, accentRef.current);
+    }
+  }, [item.id, item.word]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (shortcutsDisabled) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+      if (isTyping) return;
+      const key = e.key.toLowerCase();
+
+      if (e.code === 'Space' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        onSkimNext();
+        return;
+      }
+      if (key === 's') {
+        e.preventDefault();
+        onMarkKnownEasy();
+        return;
+      }
+      if (key === 'r') {
+        e.preventDefault();
+        speakWord(item.word, accent);
+        return;
+      }
+      if (key === 'z' && canUndo) {
+        e.preventDefault();
+        onUndo();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [item.word, accent, canUndo, shortcutsDisabled, onSkimNext, onMarkKnownEasy, onUndo]);
+
+  const hasPolysemy =
+    item.tags.includes('熟词僻义') || item.meaning_detail.includes('【熟词僻义】');
+  const { groups: meaningGroups } = parseMeaningGroups(item);
+  const primaryPosPalette = getPosPalette(
+    item.pos || meaningGroups[0]?.pos || '',
+    hasPolysemy && meaningGroups.length === 1 && Boolean(meaningGroups[0]?.isPolysemy)
+  );
+
+  function handlePointerDown(e: React.PointerEvent) {
+    if (e.pointerType === 'mouse') return;
+    const tag = (e.target as HTMLElement).tagName;
+    if (['INPUT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
+    dragStartRef.current = { x: e.clientX, y: e.clientY, active: true };
+  }
+
+  function handlePointerUp(e: React.PointerEvent) {
+    if (!dragStartRef.current.active) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    dragStartRef.current.active = false;
+    if (Math.abs(dx) > 55 || (Math.abs(dx) < 12 && Math.abs(dy) < 12)) {
+      onSkimNext();
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        className={`paper-card rounded-3xl p-5 sm:p-8 flex flex-col gap-5 touch-pan-y ${
+          focusMode ? 'min-h-[400px] sm:min-h-[450px]' : 'min-h-[380px] sm:min-h-[430px]'
+        }`}
+      >
+        {/* Top Meta Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--border-soft)]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--bg-muted)]">
+              {item.deck}
+            </span>
+            {unitBadge && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300">
+                <Layers className="w-3 h-3" />
+                {unitBadge}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+              <Zap className="w-3 h-3" />
+              极速过词{round > 1 ? ` · 第 ${round} 轮` : ''}
+            </span>
+            {hasPolysemy && (
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--accent)]/12 text-[var(--accent)]">
+                熟词僻义
+              </span>
+            )}
+            {item.card.state > 0 ? (
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                已背过
+              </span>
+            ) : item.skimmed_at ? (
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800/60">
+                已混脸熟
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+            <button
+              type="button"
+              onClick={onMarkKnownEasy}
+              title="已经完全认识，直接标为「简单」跳过 (快捷键 S)"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-soft)] hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300 cursor-pointer transition-colors"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              早就熟了 (S)
+            </button>
+            {canUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                title="撤销上一个 (快捷键 Z)"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-muted)] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                撤销
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Immediate Word + All Per-POS Meanings */}
+        <div className="flex-1 py-2 space-y-5">
+          <WordHeading
+            word={item.word}
+            phonetic={item.phonetic}
+            pos={item.pos}
+            mnemonicBook={item.mnemonic_book}
+            colorMorphemes={colorMorphemes}
+            colorPos={colorPos}
+            primaryPosPalette={primaryPosPalette}
+            showGloss
+            sizeCls="text-5xl sm:text-6xl"
+            onSpeak={() => speakWord(item.word, accent)}
+          />
+
+          <MeaningRows
+            groups={meaningGroups}
+            colorPos={colorPos}
+            senseDividerBar={senseDividerBar}
+            senseColorBubbles={senseColorBubbles}
+          />
+
+          {item.mnemonic_book && (
+            <div className="rounded-2xl p-3 bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-900/50 text-sm flex items-start gap-2">
+              <BookMarked className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold text-amber-900 dark:text-amber-300">助记提示：</span>
+                <span>{item.mnemonic_book}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Big One-Tap / Space-to-Advance Button */}
+      <button
+        type="button"
+        onClick={onSkimNext}
+        className="w-full py-4 px-6 rounded-2xl bg-[var(--accent)] accent-dynamic-bg hover:bg-[var(--accent-hover)] text-white font-bold text-base sm:text-lg shadow-sm flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] transition-all"
+      >
+        <span>记下脸熟 · 下一个</span>
+        <kbd className="hidden sm:inline-block px-2 py-0.5 rounded-lg bg-white/20 text-xs font-mono">
+          Space / →
+        </kbd>
+        <ArrowRight className="w-5 h-5" />
+      </button>
+    </div>
+  );
+}

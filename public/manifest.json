@@ -1,0 +1,29 @@
+{
+  "name": "红宝研词 · FSRS 离线考研背词",
+  "short_name": "红宝研词",
+  "description": "考研英语 FSRS 离线优先背词、认读/拼写分离、AI 错词串烧短文与三端云同步",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#6b8cae",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

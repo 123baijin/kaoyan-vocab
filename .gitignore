@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+*.db
+*.db-*
+*.backup.json
+kaoyan-vocab-backup-*.json
+pwa-migration-backup.json
+.DS_Store
+Thumbs.db

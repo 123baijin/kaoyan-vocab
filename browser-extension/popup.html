@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>红宝研词 · 极速抓词</title>
+    <style>
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        background: #f4f7fb;
+        color: #1c2430;
+      }
+      .title { font-weight: 700; font-size: 14px; color: #4f6f91; margin-bottom: 6px; }
+      .tip { font-size: 11px; color: #5b6878; margin-bottom: 10px; }
+      input, textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        margin-bottom: 8px;
+        border: 1px solid #d5dfec;
+        border-radius: 10px;
+        background: #fff;
+        font: inherit;
+      }
+      button {
+        width: 100%;
+        padding: 9px;
+        border: none;
+        border-radius: 10px;
+        background: #6b8cae;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .msg { margin-top: 8px; font-size: 12px; min-height: 18px; }
+    </style>
+  </head>
+  <body>
+    <div class="title">红宝研词 PWA · 极速抓词</div>
+    <div class="tip">选中网页单词按 <strong>Alt+S</strong> 或右键即可自动发送到你的 PWA 网站（看本地 PDF 也可手动贴到这里）。</div>
+    <form id="form">
+      <input id="word" type="text" placeholder="英文单词（如 kinematics）" required />
+      <textarea id="sentence" rows="2" placeholder="所在例句（可选）"></textarea>
+      <input id="pwaUrl" type="url" placeholder="你的 GitHub Pages 网址（必填一次）" required />
+      <button type="submit">发送到红宝研词并入队</button>
+    </form>
+    <div id="msg" class="msg"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>
