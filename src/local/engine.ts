@@ -135,9 +135,6 @@ export function getDeckSummaries(): DeckCount[] {
 
   for (const w of localDb.wordsById.values()) {
     if (w.deck) allDeckNames.add(w.deck);
-    for (const t of w.tags) {
-      if (t) allDeckNames.add(t);
-    }
   }
 
   for (const name of allDeckNames) {

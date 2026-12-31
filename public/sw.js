@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kaoyan-vocab-pwa-v1';
+const CACHE_NAME = 'kaoyan-vocab-pwa-v2';
 
 const APP_SHELL_URLS = [
   './',
@@ -43,8 +43,12 @@ self.addEventListener('fetch', (event) => {
       fetch(req)
         .then((res) => {
           if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+            const cloneHtml = res.clone();
+            const cloneRoot = res.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put('./index.html', cloneHtml);
+              cache.put('./', cloneRoot);
+            });
           }
           return res;
         })

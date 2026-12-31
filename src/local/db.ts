@@ -107,6 +107,7 @@ export interface DirtyQueue {
   storyClientIds: string[];
   goldenClientIds: string[];
   deletedWordKeys: string[];
+  deletedReviewClientIds: string[];
   deletedStoryClientIds: string[];
   deletedGoldenClientIds: string[];
   settingsDirty: boolean;
@@ -119,6 +120,7 @@ const EMPTY_DIRTY_QUEUE: DirtyQueue = {
   storyClientIds: [],
   goldenClientIds: [],
   deletedWordKeys: [],
+  deletedReviewClientIds: [],
   deletedStoryClientIds: [],
   deletedGoldenClientIds: [],
   settingsDirty: false,
@@ -175,6 +177,7 @@ export function getDirtyCount(dq: DirtyQueue): number {
     dq.storyClientIds.length +
     dq.goldenClientIds.length +
     dq.deletedWordKeys.length +
+    dq.deletedReviewClientIds.length +
     dq.deletedStoryClientIds.length +
     dq.deletedGoldenClientIds.length +
     (dq.settingsDirty ? 1 : 0)
@@ -346,7 +349,7 @@ class LocalDatabase {
         priority: Number(raw.priority ?? 0),
         skimmed_at: '',
         created_at: nowIso,
-        updated_at: nowIso,
+        updated_at: '',
         is_custom: false,
         user_modified: false,
       };
@@ -364,7 +367,7 @@ class LocalDatabase {
           lapses: 0,
           last_review_at: null,
           fsrs_card_json: emptyCardJson,
-          updated_at: nowIso,
+          updated_at: '',
         };
         cStore.put(cardRec);
       }
@@ -675,9 +678,14 @@ class LocalDatabase {
     tx.objectStore('cards').put(restoredCard);
     tx.objectStore('review_logs').delete(target.id);
     this.addDirtySet('cardKeys', [restoredCard.word_key]);
-    this.dirtyQueue.reviewClientIds = this.dirtyQueue.reviewClientIds.filter(
-      (cid) => cid !== target!.client_id
-    );
+    const wasUnsynced = this.dirtyQueue.reviewClientIds.includes(target.client_id);
+    if (wasUnsynced) {
+      this.dirtyQueue.reviewClientIds = this.dirtyQueue.reviewClientIds.filter(
+        (cid) => cid !== target!.client_id
+      );
+    } else {
+      this.addDirtySet('deletedReviewClientIds', [target.client_id]);
+    }
     tx.objectStore('meta').put({ key: 'dirty_queue', value: this.dirtyQueue });
     await txDone(tx);
     this.emitDirty();

@@ -17,9 +17,39 @@ import {
   saveSettingsPatch,
   setMemfireConfig,
 } from './settingsStore';
-import { generateUuid, getLocalDateString, normalizeWordKey, safeJsonParse } from './utils';
+import {
+  generateUuid,
+  getLocalDateString,
+  normalizeIso,
+  normalizeWordKey,
+  safeJsonParse,
+  toEpochMs,
+} from './utils';
 
 const BATCH_THRESHOLD = 10;
+const SYNC_PULL_VERSION = 2;
+
+async function fetchAllPages(
+  queryFn: (
+    fromIdx: number,
+    toIdx: number
+  ) => PromiseLike<{
+    data: Array<Record<string, unknown>> | null;
+    error: { message: string } | null;
+  }>,
+  errPrefix: string
+): Promise<Array<Record<string, unknown>>> {
+  const pageSize = 1000;
+  const all: Array<Record<string, unknown>> = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await queryFn(offset, offset + pageSize - 1);
+    if (error) throw new Error(`${errPrefix}: ${error.message}`);
+    if (!data || data.length === 0) break;
+    all.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return all;
+}
 
 let cachedClientKey = '';
 let cachedClient: SupabaseClient | null = null;
@@ -366,6 +396,19 @@ export async function syncNow(
       }
       dq.reviewClientIds = [];
 
+      if (dq.deletedReviewClientIds.length > 0) {
+        for (const batch of chunkArray(dq.deletedReviewClientIds, 100)) {
+          const { error } = await client
+            .from('user_review_logs')
+            .delete()
+            .eq('user_id', user.id)
+            .in('client_id', batch);
+          if (error) throw new Error(`同步撤销复习记录失败: ${error.message}`);
+          pushed += batch.length;
+        }
+        dq.deletedReviewClientIds = [];
+      }
+
       // 4. Push dirty & deleted stories
       const storyPayloads: Array<Record<string, unknown>> = [];
       for (const cid of dq.storyClientIds) {
@@ -469,27 +512,34 @@ export async function syncNow(
 
       await localDb.saveDirtyQueue(dq);
 
-      // 7. Pull remote deltas since lastSyncAt (with 60s skew tolerance)
+      // 7. Pull remote deltas since lastSyncAt (or full paginated pull when pull schema bumps)
       const prevSyncAt = await localDb.getMeta<string | null>('last_sync_at');
-      const sinceIso = prevSyncAt
-        ? new Date(Math.max(0, new Date(prevSyncAt).getTime() - 60_000)).toISOString()
-        : null;
+      const storedPullVer = (await localDb.getMeta<number>('sync_pull_version')) ?? 1;
+      const forceFullPull = storedPullVer < SYNC_PULL_VERSION;
+      const sinceIso =
+        prevSyncAt && !forceFullPull
+          ? new Date(Math.max(0, toEpochMs(prevSyncAt) - 60_000)).toISOString()
+          : null;
 
-      let wordsQ = client.from('user_words').select('*').eq('user_id', user.id);
-      if (sinceIso) wordsQ = wordsQ.gt('updated_at', sinceIso);
-      const { data: remoteWords, error: rwErr } = await wordsQ;
-      if (rwErr) throw new Error(`拉取词库失败: ${rwErr.message}`);
+      const remoteWords = await fetchAllPages((fromIdx, toIdx) => {
+        let q = client.from('user_words').select('*').eq('user_id', user.id);
+        if (sinceIso) q = q.gt('updated_at', sinceIso);
+        return q.order('id', { ascending: true }).range(fromIdx, toIdx);
+      }, '拉取词库失败');
 
-      if (remoteWords && remoteWords.length > 0) {
+      if (remoteWords.length > 0) {
         const toPutWords: WordRecord[] = [];
         const toPutCards: CardRecord[] = [];
-        for (const rw of remoteWords as Array<Record<string, unknown>>) {
+        for (const rw of remoteWords) {
           const wk = normalizeWordKey(String(rw.word_key || rw.word || ''));
           if (!wk) continue;
-          const remoteUpdated = String(rw.updated_at || '');
+          const remoteUpdated = normalizeIso(String(rw.updated_at || ''), nowIso);
+          const remoteMs = toEpochMs(remoteUpdated);
           const localW = localDb.wordsByKey.get(wk);
+          const localMs = localW ? toEpochMs(localW.updated_at) : 0;
+
           if (rw.deleted) {
-            if (localW && (!localW.updated_at || remoteUpdated >= localW.updated_at)) {
+            if (localW && (!localW.user_modified || remoteMs >= localMs)) {
               await localDb.deleteWord(localW.id);
               localDb.dirtyQueue.deletedWordKeys = localDb.dirtyQueue.deletedWordKeys.filter(
                 (k) => k !== wk
@@ -499,7 +549,8 @@ export async function syncNow(
             }
             continue;
           }
-          if (!localW || remoteUpdated > localW.updated_at) {
+
+          if (!localW || !localW.user_modified || remoteMs > localMs) {
             const wordId = localW ? localW.id : localDb.nextWordId++;
             const rec: WordRecord = {
               id: wordId,
@@ -524,8 +575,8 @@ export async function syncNow(
               confusables: String(rw.confusables ?? localW?.confusables ?? ''),
               priority: Number(rw.priority ?? localW?.priority ?? 0),
               skimmed_at: String(rw.skimmed_at ?? ''),
-              created_at: String(rw.created_at ?? localW?.created_at ?? nowIso),
-              updated_at: remoteUpdated || nowIso,
+              created_at: normalizeIso(String(rw.created_at || ''), localW?.created_at || nowIso),
+              updated_at: remoteUpdated,
               is_custom: Boolean(rw.is_custom ?? localW?.is_custom ?? false),
               user_modified: true,
             };
@@ -542,7 +593,7 @@ export async function syncNow(
                 lapses: 0,
                 last_review_at: null,
                 fsrs_card_json: serializeCard(createEmptyCard(new Date())),
-                updated_at: rec.created_at,
+                updated_at: '',
               });
             }
             pulled++;
@@ -553,36 +604,42 @@ export async function syncNow(
         }
       }
 
-      let cardsQ = client.from('user_cards').select('*').eq('user_id', user.id);
-      if (sinceIso) cardsQ = cardsQ.gt('updated_at', sinceIso);
-      const { data: remoteCards, error: rcErr } = await cardsQ;
-      if (rcErr) throw new Error(`拉取记忆进度失败: ${rcErr.message}`);
+      const remoteCards = await fetchAllPages((fromIdx, toIdx) => {
+        let q = client.from('user_cards').select('*').eq('user_id', user.id);
+        if (sinceIso) q = q.gt('updated_at', sinceIso);
+        return q.order('id', { ascending: true }).range(fromIdx, toIdx);
+      }, '拉取记忆进度失败');
 
-      if (remoteCards && remoteCards.length > 0) {
+      if (remoteCards.length > 0) {
         const toPutCards: CardRecord[] = [];
-        for (const rc of remoteCards as Array<Record<string, unknown>>) {
+        for (const rc of remoteCards) {
           const wk = normalizeWordKey(String(rc.word_key || ''));
           const localW = localDb.wordsByKey.get(wk);
           if (!localW) continue;
           const localC = localDb.cardsByWordId.get(localW.id);
-          const remoteUpdated = String(rc.updated_at || '');
+          const remoteUpdated = normalizeIso(String(rc.updated_at || ''), nowIso);
+          const remoteMs = toEpochMs(remoteUpdated);
+          const localMs = localC ? toEpochMs(localC.updated_at) : 0;
+          const remoteActive = Number(rc.reps ?? 0) > 0 || Number(rc.state ?? 0) > 0;
           const shouldOverwrite =
             !localC ||
-            (localC.reps === 0 && localC.state === 0 && Number(rc.reps ?? 0) > 0) ||
-            remoteUpdated > localC.updated_at;
+            (localC.reps === 0 && localC.state === 0 && remoteActive) ||
+            remoteMs > localMs;
           if (shouldOverwrite) {
             toPutCards.push({
               word_id: localW.id,
               word_key: wk,
               state: Number(rc.state ?? 0),
-              due_at: String(rc.due_at ?? nowIso),
+              due_at: normalizeIso(String(rc.due_at ?? ''), nowIso),
               stability: Number(rc.stability ?? 0),
               difficulty: Number(rc.difficulty ?? 0),
               reps: Number(rc.reps ?? 0),
               lapses: Number(rc.lapses ?? 0),
-              last_review_at: rc.last_review_at ? String(rc.last_review_at) : null,
+              last_review_at: rc.last_review_at
+                ? normalizeIso(String(rc.last_review_at), nowIso)
+                : null,
               fsrs_card_json: String(rc.fsrs_card_json || serializeCard(createEmptyCard())),
-              updated_at: remoteUpdated || nowIso,
+              updated_at: remoteUpdated,
             });
             pulled++;
           }
@@ -592,14 +649,15 @@ export async function syncNow(
         }
       }
 
-      let logsQ = client.from('user_review_logs').select('*').eq('user_id', user.id);
-      if (sinceIso) logsQ = logsQ.gt('reviewed_at', sinceIso);
-      const { data: remoteLogs, error: rlErr } = await logsQ;
-      if (rlErr) throw new Error(`拉取复习记录失败: ${rlErr.message}`);
+      const remoteLogs = await fetchAllPages((fromIdx, toIdx) => {
+        let q = client.from('user_review_logs').select('*').eq('user_id', user.id);
+        if (sinceIso) q = q.gt('reviewed_at', sinceIso);
+        return q.order('id', { ascending: true }).range(fromIdx, toIdx);
+      }, '拉取复习记录失败');
 
-      if (remoteLogs && remoteLogs.length > 0) {
+      if (remoteLogs.length > 0) {
         const toInsertLogs: ReviewLogRecord[] = [];
-        for (const rl of remoteLogs as Array<Record<string, unknown>>) {
+        for (const rl of remoteLogs) {
           const cid = String(rl.client_id || '');
           if (!cid || localDb.reviewLogsByClientId.has(cid)) continue;
           const wk = normalizeWordKey(String(rl.word_key || ''));
@@ -616,7 +674,7 @@ export async function syncNow(
             prev_card_json: String(rl.prev_card_json || '{}'),
             new_card_json: String(rl.new_card_json || '{}'),
             review_date: String(rl.review_date || getLocalDateString()),
-            reviewed_at: String(rl.reviewed_at || nowIso),
+            reviewed_at: normalizeIso(String(rl.reviewed_at || ''), nowIso),
           });
           pulled++;
         }
@@ -625,19 +683,22 @@ export async function syncNow(
         }
       }
 
-      let storiesQ = client.from('user_stories').select('*').eq('user_id', user.id);
-      if (sinceIso) storiesQ = storiesQ.gt('updated_at', sinceIso);
-      const { data: remoteStories, error: rsErr } = await storiesQ;
-      if (rsErr) throw new Error(`拉取短文失败: ${rsErr.message}`);
+      const remoteStories = await fetchAllPages((fromIdx, toIdx) => {
+        let q = client.from('user_stories').select('*').eq('user_id', user.id);
+        if (sinceIso) q = q.gt('updated_at', sinceIso);
+        return q.order('id', { ascending: true }).range(fromIdx, toIdx);
+      }, '拉取短文失败');
 
-      if (remoteStories && remoteStories.length > 0) {
-        for (const rs of remoteStories as Array<Record<string, unknown>>) {
+      if (remoteStories.length > 0) {
+        for (const rs of remoteStories) {
           const cid = String(rs.client_id || '');
           if (!cid) continue;
           const localS = localDb.storiesByClientId.get(cid);
-          const remoteUpdated = String(rs.updated_at || '');
+          const remoteUpdated = normalizeIso(String(rs.updated_at || ''), nowIso);
+          const remoteMs = toEpochMs(remoteUpdated);
+          const localMs = localS ? toEpochMs(localS.updated_at) : 0;
           if (rs.deleted) {
-            if (localS?.id !== undefined && remoteUpdated >= localS.updated_at) {
+            if (localS?.id !== undefined && remoteMs >= localMs) {
               await localDb.deleteStory(localS.id);
               localDb.dirtyQueue.deletedStoryClientIds =
                 localDb.dirtyQueue.deletedStoryClientIds.filter((x) => x !== cid);
@@ -646,7 +707,7 @@ export async function syncNow(
             }
             continue;
           }
-          if (!localS || remoteUpdated > localS.updated_at) {
+          if (!localS || remoteMs > localMs) {
             await localDb.putStory(
               {
                 client_id: cid,
@@ -658,8 +719,8 @@ export async function syncNow(
                 content_zh: String(rs.content_zh || ''),
                 notes: String(rs.notes || ''),
                 created_date: String(rs.created_date || getLocalDateString()),
-                created_at: String(rs.created_at || nowIso),
-                updated_at: remoteUpdated || nowIso,
+                created_at: normalizeIso(String(rs.created_at || ''), nowIso),
+                updated_at: remoteUpdated,
               },
               false
             );
@@ -668,19 +729,22 @@ export async function syncNow(
         }
       }
 
-      let goldenQ = client.from('user_golden_sentences').select('*').eq('user_id', user.id);
-      if (sinceIso) goldenQ = goldenQ.gt('updated_at', sinceIso);
-      const { data: remoteGolden, error: rgErr } = await goldenQ;
-      if (rgErr) throw new Error(`拉取写作金句失败: ${rgErr.message}`);
+      const remoteGolden = await fetchAllPages((fromIdx, toIdx) => {
+        let q = client.from('user_golden_sentences').select('*').eq('user_id', user.id);
+        if (sinceIso) q = q.gt('updated_at', sinceIso);
+        return q.order('id', { ascending: true }).range(fromIdx, toIdx);
+      }, '拉取写作金句失败');
 
-      if (remoteGolden && remoteGolden.length > 0) {
-        for (const rg of remoteGolden as Array<Record<string, unknown>>) {
+      if (remoteGolden.length > 0) {
+        for (const rg of remoteGolden) {
           const cid = String(rg.client_id || '');
           if (!cid) continue;
           const localG = localDb.goldenByClientId.get(cid);
-          const remoteUpdated = String(rg.updated_at || '');
+          const remoteUpdated = normalizeIso(String(rg.updated_at || ''), nowIso);
+          const remoteMs = toEpochMs(remoteUpdated);
+          const localMs = localG ? toEpochMs(localG.updated_at) : 0;
           if (rg.deleted) {
-            if (localG?.id !== undefined && remoteUpdated >= localG.updated_at) {
+            if (localG?.id !== undefined && remoteMs >= localMs) {
               await localDb.deleteGoldenSentence(localG.id);
               localDb.dirtyQueue.deletedGoldenClientIds =
                 localDb.dirtyQueue.deletedGoldenClientIds.filter((x) => x !== cid);
@@ -689,7 +753,7 @@ export async function syncNow(
             }
             continue;
           }
-          if (!localG || remoteUpdated > localG.updated_at) {
+          if (!localG || remoteMs > localMs) {
             const storyCid = rg.story_client_id ? String(rg.story_client_id) : null;
             const matchedStory = storyCid ? localDb.storiesByClientId.get(storyCid) : undefined;
             await localDb.putGoldenSentence(
@@ -704,8 +768,8 @@ export async function syncNow(
                 why: String(rg.why || ''),
                 starred: Number(rg.starred ?? 1),
                 created_date: String(rg.created_date || getLocalDateString()),
-                created_at: String(rg.created_at || nowIso),
-                updated_at: remoteUpdated || nowIso,
+                created_at: normalizeIso(String(rg.created_at || ''), nowIso),
+                updated_at: remoteUpdated,
               },
               false
             );
@@ -722,16 +786,17 @@ export async function syncNow(
       if (rsetErr) throw new Error(`拉取设置失败: ${rsetErr.message}`);
 
       if (remoteSettingsRow && remoteSettingsRow.settings_json) {
-        const remoteUpdated = String(remoteSettingsRow.updated_at || '');
+        const remoteUpdated = normalizeIso(String(remoteSettingsRow.updated_at || ''), nowIso);
         const localUpdated = getSettingsUpdatedAt();
-        if (!localUpdated || remoteUpdated > localUpdated) {
+        if (!localUpdated || toEpochMs(remoteUpdated) > toEpochMs(localUpdated)) {
           saveSettingsPatch(remoteSettingsRow.settings_json as Record<string, unknown>, {
-            updatedAt: remoteUpdated || nowIso,
+            updatedAt: remoteUpdated,
           });
           pulled++;
         }
       }
 
+      await localDb.setMeta('sync_pull_version', SYNC_PULL_VERSION);
       await localDb.setMeta('last_sync_at', nowIso);
       emitSyncState({ syncing: false, lastSyncAt: nowIso, lastError: null });
       if (pulled > 0) {
@@ -955,8 +1020,8 @@ export async function importBackupJson(rawText: string): Promise<BackupImportSum
       confusables: String(rawW.confusables ?? existing?.confusables ?? ''),
       priority: Number(rawW.priority ?? existing?.priority ?? 0),
       skimmed_at: String(rawW.skimmed_at || existing?.skimmed_at || ''),
-      created_at: String(rawW.created_at || existing?.created_at || nowIso),
-      updated_at: String(rawW.updated_at || nowIso),
+      created_at: normalizeIso(String(rawW.created_at || existing?.created_at || ''), nowIso),
+      updated_at: normalizeIso(String(rawW.updated_at || ''), nowIso),
       is_custom: Boolean(rawW.is_custom ?? !existing),
       user_modified: true,
     };
@@ -1001,14 +1066,16 @@ export async function importBackupJson(rawText: string): Promise<BackupImportSum
       word_id: w.id,
       word_key: wk,
       state,
-      due_at: String(rawC.due_at ?? nowIso),
+      due_at: normalizeIso(String(rawC.due_at ?? ''), nowIso),
       stability: Number(rawC.stability ?? 0),
       difficulty: Number(rawC.difficulty ?? 0),
       reps,
       lapses: Number(rawC.lapses ?? 0),
-      last_review_at: rawC.last_review_at ? String(rawC.last_review_at) : null,
+      last_review_at: rawC.last_review_at
+        ? normalizeIso(String(rawC.last_review_at), nowIso)
+        : null,
       fsrs_card_json: String(rawC.fsrs_card_json || serializeCard(createEmptyCard())),
-      updated_at: String(rawC.updated_at || rawC.last_review_at || nowIso),
+      updated_at: normalizeIso(String(rawC.updated_at || rawC.last_review_at || ''), nowIso),
     });
     restoredCards++;
   }
@@ -1041,7 +1108,7 @@ export async function importBackupJson(rawText: string): Promise<BackupImportSum
       prev_card_json: String(rawL.prev_card_json || '{}'),
       new_card_json: String(rawL.new_card_json || '{}'),
       review_date: String(rawL.review_date || getLocalDateString()),
-      reviewed_at: String(rawL.reviewed_at || nowIso),
+      reviewed_at: normalizeIso(String(rawL.reviewed_at || ''), nowIso),
     });
     restoredLogs++;
   }

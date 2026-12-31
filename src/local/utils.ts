@@ -17,6 +17,18 @@ export function generateUuid(): string {
   return `${hex()}${hex()}-${hex()}-4${hex().slice(1)}-${hex()}-${hex()}${hex()}${hex()}`;
 }
 
+export function toEpochMs(raw?: string | null): number {
+  if (!raw) return 0;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function normalizeIso(raw?: string | null, fallback = ''): string {
+  if (!raw) return fallback;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : fallback;
+}
+
 export function safeJsonParse<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined || raw === '') return fallback;
   if (typeof raw !== 'string') return raw as T;
