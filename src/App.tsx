@@ -750,6 +750,7 @@ export default function App() {
         {activeTab === 'stats' && (
           <StatsPage
             accent={accent}
+            refreshSignal={refreshSignal}
             onStartDrillWords={(ids) => {
               setHardDrillIds(ids);
               updateStudyPrefs({ study_phrase_mode: false });

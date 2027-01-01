@@ -285,9 +285,11 @@ export async function syncNow(
       const dq = localDb.dirtyQueue;
       const nowIso = new Date().toISOString();
 
-      // 1. Push dirty & deleted words
+      // 1. Push dirty & deleted words (snapshot first to avoid wiping concurrent edits)
+      const snapWordKeys = [...dq.wordKeys];
+      const snapDeletedWordKeys = [...dq.deletedWordKeys];
       const wordPayloads: Array<Record<string, unknown>> = [];
-      for (const wk of dq.wordKeys) {
+      for (const wk of snapWordKeys) {
         const w = localDb.wordsByKey.get(wk);
         if (!w) continue;
         wordPayloads.push({
@@ -319,7 +321,7 @@ export async function syncNow(
           updated_at: w.updated_at || nowIso,
         });
       }
-      for (const wk of dq.deletedWordKeys) {
+      for (const wk of snapDeletedWordKeys) {
         wordPayloads.push({
           user_id: user.id,
           word_key: wk,
@@ -335,12 +337,19 @@ export async function syncNow(
         if (error) throw new Error(`同步词库失败: ${error.message}`);
         pushed += batch.length;
       }
-      dq.wordKeys = [];
-      dq.deletedWordKeys = [];
+      if (snapWordKeys.length > 0) {
+        const pushedSet = new Set(snapWordKeys);
+        dq.wordKeys = dq.wordKeys.filter((k) => !pushedSet.has(k));
+      }
+      if (snapDeletedWordKeys.length > 0) {
+        const pushedDelSet = new Set(snapDeletedWordKeys);
+        dq.deletedWordKeys = dq.deletedWordKeys.filter((k) => !pushedDelSet.has(k));
+      }
 
       // 2. Push dirty cards
+      const snapCardKeys = [...dq.cardKeys];
       const cardPayloads: Array<Record<string, unknown>> = [];
-      for (const wk of dq.cardKeys) {
+      for (const wk of snapCardKeys) {
         const w = localDb.wordsByKey.get(wk);
         if (!w) continue;
         const c = localDb.cardsByWordId.get(w.id);
@@ -366,11 +375,15 @@ export async function syncNow(
         if (error) throw new Error(`同步记忆进度失败: ${error.message}`);
         pushed += batch.length;
       }
-      dq.cardKeys = [];
+      if (snapCardKeys.length > 0) {
+        const pushedCardSet = new Set(snapCardKeys);
+        dq.cardKeys = dq.cardKeys.filter((k) => !pushedCardSet.has(k));
+      }
 
       // 3. Push append-only review logs
+      const snapReviewIds = [...dq.reviewClientIds];
       const logPayloads: Array<Record<string, unknown>> = [];
-      for (const cid of dq.reviewClientIds) {
+      for (const cid of snapReviewIds) {
         const l = localDb.reviewLogsByClientId.get(cid);
         if (!l) continue;
         logPayloads.push({
@@ -394,10 +407,14 @@ export async function syncNow(
         if (error) throw new Error(`同步复习日志失败: ${error.message}`);
         pushed += batch.length;
       }
-      dq.reviewClientIds = [];
+      if (snapReviewIds.length > 0) {
+        const pushedLogSet = new Set(snapReviewIds);
+        dq.reviewClientIds = dq.reviewClientIds.filter((id) => !pushedLogSet.has(id));
+      }
 
-      if (dq.deletedReviewClientIds.length > 0) {
-        for (const batch of chunkArray(dq.deletedReviewClientIds, 100)) {
+      const snapDeletedReviewIds = [...dq.deletedReviewClientIds];
+      if (snapDeletedReviewIds.length > 0) {
+        for (const batch of chunkArray(snapDeletedReviewIds, 100)) {
           const { error } = await client
             .from('user_review_logs')
             .delete()
@@ -406,12 +423,17 @@ export async function syncNow(
           if (error) throw new Error(`同步撤销复习记录失败: ${error.message}`);
           pushed += batch.length;
         }
-        dq.deletedReviewClientIds = [];
+        const pushedDelLogSet = new Set(snapDeletedReviewIds);
+        dq.deletedReviewClientIds = dq.deletedReviewClientIds.filter(
+          (id) => !pushedDelLogSet.has(id)
+        );
       }
 
       // 4. Push dirty & deleted stories
+      const snapStoryIds = [...dq.storyClientIds];
+      const snapDeletedStoryIds = [...dq.deletedStoryClientIds];
       const storyPayloads: Array<Record<string, unknown>> = [];
-      for (const cid of dq.storyClientIds) {
+      for (const cid of snapStoryIds) {
         const s = localDb.storiesByClientId.get(cid);
         if (!s) continue;
         storyPayloads.push({
@@ -430,7 +452,7 @@ export async function syncNow(
           deleted: false,
         });
       }
-      for (const cid of dq.deletedStoryClientIds) {
+      for (const cid of snapDeletedStoryIds) {
         storyPayloads.push({
           user_id: user.id,
           client_id: cid,
@@ -450,12 +472,22 @@ export async function syncNow(
         if (error) throw new Error(`同步错词短文失败: ${error.message}`);
         pushed += batch.length;
       }
-      dq.storyClientIds = [];
-      dq.deletedStoryClientIds = [];
+      if (snapStoryIds.length > 0) {
+        const pushedStorySet = new Set(snapStoryIds);
+        dq.storyClientIds = dq.storyClientIds.filter((id) => !pushedStorySet.has(id));
+      }
+      if (snapDeletedStoryIds.length > 0) {
+        const pushedDelStorySet = new Set(snapDeletedStoryIds);
+        dq.deletedStoryClientIds = dq.deletedStoryClientIds.filter(
+          (id) => !pushedDelStorySet.has(id)
+        );
+      }
 
       // 5. Push dirty & deleted golden sentences
+      const snapGoldenIds = [...dq.goldenClientIds];
+      const snapDeletedGoldenIds = [...dq.deletedGoldenClientIds];
       const goldenPayloads: Array<Record<string, unknown>> = [];
-      for (const cid of dq.goldenClientIds) {
+      for (const cid of snapGoldenIds) {
         const g = localDb.goldenByClientId.get(cid);
         if (!g) continue;
         goldenPayloads.push({
@@ -474,7 +506,7 @@ export async function syncNow(
           deleted: false,
         });
       }
-      for (const cid of dq.deletedGoldenClientIds) {
+      for (const cid of snapDeletedGoldenIds) {
         goldenPayloads.push({
           user_id: user.id,
           client_id: cid,
@@ -492,21 +524,32 @@ export async function syncNow(
         if (error) throw new Error(`同步写作金句失败: ${error.message}`);
         pushed += batch.length;
       }
-      dq.goldenClientIds = [];
-      dq.deletedGoldenClientIds = [];
+      if (snapGoldenIds.length > 0) {
+        const pushedGoldenSet = new Set(snapGoldenIds);
+        dq.goldenClientIds = dq.goldenClientIds.filter((id) => !pushedGoldenSet.has(id));
+      }
+      if (snapDeletedGoldenIds.length > 0) {
+        const pushedDelGoldenSet = new Set(snapDeletedGoldenIds);
+        dq.deletedGoldenClientIds = dq.deletedGoldenClientIds.filter(
+          (id) => !pushedDelGoldenSet.has(id)
+        );
+      }
 
       // 6. Push syncable settings (NEVER includes ai_api_key!)
       if (dq.settingsDirty) {
+        const pushedSettingsAt = getSettingsUpdatedAt();
         const { error } = await client.from('user_settings').upsert(
           {
             user_id: user.id,
             settings_json: getSyncableSettings(),
-            updated_at: getSettingsUpdatedAt() || nowIso,
+            updated_at: pushedSettingsAt || nowIso,
           },
           { onConflict: 'user_id' }
         );
         if (error) throw new Error(`同步设置失败: ${error.message}`);
-        dq.settingsDirty = false;
+        if (getSettingsUpdatedAt() === pushedSettingsAt) {
+          dq.settingsDirty = false;
+        }
         pushed += 1;
       }
 

@@ -270,8 +270,8 @@ export function FlashCard({
   // Touch / pointer swipe gestures (mobile & tablet friendly)
   function onPointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse') return; // preserve mouse text selection on desktop
-    const tag = (e.target as HTMLElement).tagName;
-    if (['INPUT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('button, a, input, textarea, select, [data-no-swipe]')) return;
     dragStartRef.current = { x: e.clientX, y: e.clientY, active: true };
   }
 
@@ -280,6 +280,12 @@ export function FlashCard({
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
     setDragOffset({ x: dx, y: Math.min(0, dy), dragging: true });
+  }
+
+  function onPointerCancel() {
+    if (!dragStartRef.current.active) return;
+    dragStartRef.current.active = false;
+    setDragOffset({ x: 0, y: 0, dragging: false });
   }
 
   function onPointerUp() {
@@ -294,18 +300,18 @@ export function FlashCard({
     }
 
     if (!answerRevealed) {
-      if (Math.abs(x) > 70 || y < -70) {
+      if (Math.abs(x) > 70 && Math.abs(x) > Math.abs(y) * 1.2) {
         if (isSpelling) handleCheckSpelling();
         else setFlipped(true);
       }
       return;
     }
 
-    if (x < -90) {
+    if (x < -90 && Math.abs(x) > Math.abs(y) * 1.3) {
       onRate(1, isSpelling ? spellingInput : undefined);
-    } else if (x > 90) {
+    } else if (x > 90 && Math.abs(x) > Math.abs(y) * 1.3) {
       onRate(3, isSpelling ? spellingInput : undefined);
-    } else if (y < -85) {
+    } else if (y < -110 && Math.abs(x) < 40) {
       onRate(4, isSpelling ? spellingInput : undefined);
     }
   }
@@ -344,7 +350,7 @@ export function FlashCard({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={onPointerCancel}
         style={{
           transform: dragOffset.dragging
             ? `translate3d(${dragOffset.x}px, ${dragOffset.y * 0.5}px, 0) rotate(${dragOffset.x * 0.025}deg)`
@@ -667,31 +673,35 @@ export function FlashCard({
 
             {/* Etymology & Root Family Mode (toggled via study bar) */}
             {showEtymology && (
-              <WordEtymologyPanel
-                wordId={item.id}
-                wordText={item.word}
-                mnemonicAi={item.mnemonic_ai}
-                accent={accent}
-                compact
-                onMnemonicSaved={onMnemonicSaved}
-                onNotify={onNotify}
-              />
+              <div data-no-swipe>
+                <WordEtymologyPanel
+                  wordId={item.id}
+                  wordText={item.word}
+                  mnemonicAi={item.mnemonic_ai}
+                  accent={accent}
+                  compact
+                  onMnemonicSaved={onMnemonicSaved}
+                  onNotify={onNotify}
+                />
+              </div>
             )}
 
             {/* High-Frequency Phrases Panel (toggled via study bar) */}
             {showPhrases && (
-              <WordPhrasesPanel
-                wordId={item.id}
-                wordText={item.word}
-                rawPhrases={item.phrases}
-                compact
-                onPhrasesUpdated={onPhrasesSaved}
-                onNotify={onNotify}
-              />
+              <div data-no-swipe>
+                <WordPhrasesPanel
+                  wordId={item.id}
+                  wordText={item.word}
+                  rawPhrases={item.phrases}
+                  compact
+                  onPhrasesUpdated={onPhrasesSaved}
+                  onNotify={onNotify}
+                />
+              </div>
             )}
 
             {/* On-demand Cached AI Mnemonic Panel */}
-            <div className="rounded-2xl border border-[var(--border-soft)] p-4 space-y-3 bg-[var(--bg-paper)]/60">
+            <div data-no-swipe className="rounded-2xl border border-[var(--border-soft)] p-4 space-y-3 bg-[var(--bg-paper)]/60">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Sparkles className="w-4 h-4 text-[var(--accent)]" />

@@ -123,11 +123,13 @@ export function SkimCard({
 
   function handlePointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse') return;
-    const el = e.target as HTMLElement;
-    const tag = el.tagName;
-    if (['INPUT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
-    if (el.closest('[data-no-skim-tap]')) return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('button, a, input, textarea, select, [data-no-skim-tap]')) return;
     dragStartRef.current = { x: e.clientX, y: e.clientY, active: true };
+  }
+
+  function handlePointerCancel() {
+    dragStartRef.current.active = false;
   }
 
   function handlePointerUp(e: React.PointerEvent) {
@@ -135,7 +137,10 @@ export function SkimCard({
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
     dragStartRef.current.active = false;
-    if (Math.abs(dx) > 55 || (Math.abs(dx) < 12 && Math.abs(dy) < 12)) {
+    if (
+      (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.3) ||
+      (Math.abs(dx) < 12 && Math.abs(dy) < 12)
+    ) {
       onSkimNext();
     }
   }
@@ -145,6 +150,7 @@ export function SkimCard({
       <div
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         className={`paper-card rounded-3xl p-3.5 sm:p-8 flex flex-col gap-3 sm:gap-5 touch-pan-y ${
           focusMode ? 'min-h-0 sm:min-h-[450px]' : 'min-h-0 sm:min-h-[430px]'
         }`}

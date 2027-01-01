@@ -18,6 +18,7 @@ import { speakWord } from '../utils/audio';
 
 interface StatsPageProps {
   accent?: 'us' | 'uk';
+  refreshSignal?: number;
   onStartDrillWords?: (wordIds: number[]) => void;
   onSendToStory?: (wordIds: number[]) => void;
   onNotify?: (msg: string, type?: 'ok' | 'err') => void;
@@ -25,6 +26,7 @@ interface StatsPageProps {
 
 export function StatsPage({
   accent = 'us',
+  refreshSignal = 0,
   onStartDrillWords,
   onSendToStory,
   onNotify = () => {},
@@ -48,7 +50,7 @@ export function StatsPage({
 
   useEffect(() => {
     loadAll();
-  }, [loadAll]);
+  }, [loadAll, refreshSignal]);
 
   async function handleBatchDeepDive() {
     const targets = hardWords.filter((h) => !h.hasDeepDive).slice(0, 5);

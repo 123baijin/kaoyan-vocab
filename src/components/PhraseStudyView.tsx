@@ -84,6 +84,8 @@ export function PhraseStudyView({
 
   const autoPronounceRef = useRef(autoPronounce);
   autoPronounceRef.current = autoPronounce;
+  const reqSeqRef = useRef(0);
+  const hasLoadedOnceRef = useRef(false);
   const dragStartRef = useRef<{ x: number; y: number; active: boolean }>({
     x: 0,
     y: 0,
@@ -91,21 +93,26 @@ export function PhraseStudyView({
   });
 
   const loadDeck = useCallback(async () => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
+    if (!hasLoadedOnceRef.current) setLoading(true);
     try {
       const res = await api.getAllPhraseDeck({
         category,
         hardOnly,
         search,
       });
+      if (seq !== reqSeqRef.current) return;
+      hasLoadedOnceRef.current = true;
       setAllItems(res.items);
       setCounts(res.counts);
       setIndex(0);
       setFlipped(false);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '加载短语库失败', 'err');
+      if (seq === reqSeqRef.current) {
+        onNotify(err instanceof Error ? err.message : '加载短语库失败', 'err');
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [category, hardOnly, search, onNotify]);
 
@@ -151,15 +158,21 @@ export function PhraseStudyView({
   const markMastered = useCallback(
     (item: PhraseDeckItem, mastered: boolean) => {
       const next = new Set(masteredIds);
+      const willRemoveCurrent = hideMastered && mastered && !masteredIds.has(item.id);
       if (mastered) next.add(item.id);
       else next.delete(item.id);
       persistMastered(next);
       if (deckItems.length > 0) {
         setFlipped(false);
-        setIndex((prev) => (prev + 1) % deckItems.length);
+        if (willRemoveCurrent) {
+          const nextLen = deckItems.length - 1;
+          setIndex((prev) => (nextLen > 0 ? prev % nextLen : 0));
+        } else {
+          setIndex((prev) => (prev + 1) % deckItems.length);
+        }
       }
     },
-    [masteredIds, deckItems.length]
+    [masteredIds, deckItems.length, hideMastered]
   );
 
   function handleShuffle() {
@@ -420,11 +433,16 @@ export function PhraseStudyView({
           <div
             onTouchStart={(e) => {
               if (e.touches.length !== 1) return;
+              const el = e.target as HTMLElement | null;
+              if (el?.closest('button, a, input, textarea')) return;
               dragStartRef.current = {
                 x: e.touches[0].clientX,
                 y: e.touches[0].clientY,
                 active: true,
               };
+            }}
+            onTouchCancel={() => {
+              dragStartRef.current.active = false;
             }}
             onTouchEnd={(e) => {
               const st = dragStartRef.current;

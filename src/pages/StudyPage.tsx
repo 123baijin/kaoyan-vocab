@@ -698,28 +698,35 @@ export function StudyPage({
       {focusMode ? (
         /* Ultra-clean Focus Mode Bar */
         <div className="flex items-center justify-between gap-3 px-1">
-          <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
-            <span className="font-medium">
-              {hardDrillActive ? (
-                <strong className="text-rose-600 dark:text-rose-400 mr-1.5">
-                  顽固词专项
-                </strong>
-              ) : groupEnabled ? (
-                <strong className="text-[var(--accent)] mr-1.5">
-                  第 {activeGroupIndex} 组
-                </strong>
-              ) : null}
-              <strong className="text-[var(--text-main)]">{sessionDone}</strong> /{' '}
-              {totalSessionCards}
-            </span>
-            <div className="w-24 sm:w-36 h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
-              <div
-                className="h-full bg-[var(--accent)] accent-dynamic-bg transition-all duration-300"
-                style={{ width: `${pct}%` }}
-              />
+          {studyPhraseMode ? (
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+              <strong className="text-violet-700 dark:text-violet-300">高频短语专注模式</strong>
+              <span>· 快捷键 Space/→ 下一条 · 1 不熟 · 3 已掌握</span>
             </div>
-            <span className="tabular-nums">{pct}%</span>
-          </div>
+          ) : (
+            <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
+              <span className="font-medium">
+                {hardDrillActive ? (
+                  <strong className="text-rose-600 dark:text-rose-400 mr-1.5">
+                    顽固词专项
+                  </strong>
+                ) : groupEnabled ? (
+                  <strong className="text-[var(--accent)] mr-1.5">
+                    第 {activeGroupIndex} 组
+                  </strong>
+                ) : null}
+                <strong className="text-[var(--text-main)]">{sessionDone}</strong> /{' '}
+                {totalSessionCards}
+              </span>
+              <div className="w-24 sm:w-36 h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
+                <div
+                  className="h-full bg-[var(--accent)] accent-dynamic-bg transition-all duration-300"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <span className="tabular-nums">{pct}%</span>
+            </div>
+          )}
 
           {onToggleFocusMode && (
             <button
@@ -743,20 +750,28 @@ export function StudyPage({
           {/* Compact Mobile Summary Bar (Portrait Phone Only) */}
           <div className="md:hidden paper-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 min-w-0 truncate">
-              <span className="font-bold text-[var(--accent)] truncate">
-                {hardDrillActive ? '顽固词专项' : deck === 'all' ? '全部词库' : deck}
-              </span>
-              {!hardDrillActive && groupEnabled && (
-                <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold shrink-0">
-                  第{activeGroupIndex}组
+              {studyPhraseMode ? (
+                <span className="font-bold text-violet-700 dark:text-violet-300 truncate">
+                  高频短语模式
                 </span>
+              ) : (
+                <>
+                  <span className="font-bold text-[var(--accent)] truncate">
+                    {hardDrillActive ? '顽固词专项' : deck === 'all' ? '全部词库' : deck}
+                  </span>
+                  {!hardDrillActive && groupEnabled && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold shrink-0">
+                      第{activeGroupIndex}组
+                    </span>
+                  )}
+                  <span className="text-[var(--text-muted)] shrink-0">
+                    · {hardDrillActive ? 'FSRS死磕' : isSkimMode ? '极速过词' : effectiveSkimMode === 'skimmed_only' ? '熟脸抽查' : 'FSRS'}
+                  </span>
+                  <span className="font-mono font-semibold text-[var(--text-main)] shrink-0">
+                    {sessionDone}/{totalSessionCards}
+                  </span>
+                </>
               )}
-              <span className="text-[var(--text-muted)] shrink-0">
-                · {studyPhraseMode ? '高频短语模式' : hardDrillActive ? 'FSRS死磕' : isSkimMode ? '极速过词' : effectiveSkimMode === 'skimmed_only' ? '熟脸抽查' : 'FSRS'}
-              </span>
-              <span className="font-mono font-semibold text-[var(--text-main)] shrink-0">
-                {sessionDone}/{totalSessionCards}
-              </span>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -982,8 +997,8 @@ export function StudyPage({
               />
             </div>
 
-            {/* Unit Grouping Strip (when toggled ON) */}
-            {groupEnabled && (
+            {/* Unit Grouping Strip (when toggled ON and not in Phrase Mode) */}
+            {!studyPhraseMode && groupEnabled && (
               <UnitControlsBar
                 groupSize={groupSize}
                 groupIndex={activeGroupIndex}
@@ -1002,8 +1017,8 @@ export function StudyPage({
               />
             )}
 
-            {/* Reading Sub-mode Selector */}
-            {readingEnabled && (
+            {/* Reading Sub-mode Selector (hidden in Phrase Mode) */}
+            {!studyPhraseMode && readingEnabled && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-soft)]/70">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-semibold text-[var(--text-muted)] mr-1">
@@ -1077,7 +1092,7 @@ export function StudyPage({
           </div>
 
           {/* Collapsible Unit Directory Grid */}
-          {groupEnabled && showDirectory && (
+          {!studyPhraseMode && groupEnabled && showDirectory && (
             <UnitDirectoryDrawer
               units={units}
               groupIndex={activeGroupIndex}
@@ -1089,7 +1104,7 @@ export function StudyPage({
           )}
 
           {/* Collapsible Unit Wordlist Drawer */}
-          {groupEnabled && showWordlist && (
+          {!studyPhraseMode && groupEnabled && showWordlist && (
             <UnitWordlistDrawer
               accent={accent}
               groupIndex={activeGroupIndex}
@@ -1109,7 +1124,8 @@ export function StudyPage({
             />
           )}
 
-          {/* Progress Strip */}
+          {/* Progress Strip (word study only) */}
+          {!studyPhraseMode && (
           <div className="paper-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex-1 min-w-44 space-y-1.5">
               <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
@@ -1183,6 +1199,7 @@ export function StudyPage({
               </div>
             )}
           </div>
+          )}
           </div>
         </>
       )}

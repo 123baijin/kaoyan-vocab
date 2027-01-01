@@ -75,6 +75,19 @@ export function WordDeepDiveModal({
     };
   }, [activeWordId]);
 
+  useEffect(() => {
+    if (!activeWordId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activeWordId, onClose]);
+
   if (!activeWordId) return null;
 
   const { groups: meaningGroups } = word
@@ -112,8 +125,14 @@ export function WordDeepDiveModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-3xl max-h-[92vh] sm:max-h-[88vh] bg-[var(--bg-card)] rounded-t-3xl sm:rounded-3xl border border-[var(--border-soft)] shadow-2xl flex flex-col overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-3xl max-h-[92vh] sm:max-h-[88vh] bg-[var(--bg-card)] rounded-t-3xl sm:rounded-3xl border border-[var(--border-soft)] shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Top Modal Header */}
         <div className="px-4 sm:px-6 py-3.5 border-b border-[var(--border-soft)] flex items-center justify-between gap-2 shrink-0 bg-[var(--bg-paper)]/70">
           <div className="flex items-center gap-2 min-w-0">

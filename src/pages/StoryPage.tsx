@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Award,
@@ -138,6 +138,9 @@ export function StoryPage({
     why: '',
   });
 
+  const preselectedItemsRef = useRef<MistakeItem[]>([]);
+  const initialLoadDoneRef = useRef(false);
+
   const loadData = useCallback(async () => {
     try {
       const [mRes, sRes, gRes] = await Promise.all([
@@ -145,8 +148,17 @@ export function StoryPage({
         api.getStories(),
         api.getGoldenSentences(),
       ]);
-      setMistakes(mRes.items);
-      setSelectedIds(mRes.items.slice(0, 15).map((m) => m.id));
+      initialLoadDoneRef.current = true;
+      const preItems = preselectedItemsRef.current;
+      if (preItems.length > 0) {
+        preselectedItemsRef.current = [];
+        const preIds = new Set(preItems.map((m) => m.id));
+        setMistakes([...preItems, ...mRes.items.filter((m) => !preIds.has(m.id))]);
+        setSelectedIds(preItems.slice(0, 15).map((m) => m.id));
+      } else {
+        setMistakes(mRes.items);
+        setSelectedIds(mRes.items.slice(0, 15).map((m) => m.id));
+      }
       setStories(sRes.items);
       setGoldenList(gRes.items);
       setActiveStory((prev) => {
@@ -182,6 +194,9 @@ export function StoryPage({
           worst_rating: 1,
           last_missed_at: new Date().toISOString(),
         }));
+        if (!initialLoadDoneRef.current) {
+          preselectedItemsRef.current = asMistakes;
+        }
         setMistakes((prev) => {
           const existingIds = new Set(asMistakes.map((m) => m.id));
           return [...asMistakes, ...prev.filter((m) => !existingIds.has(m.id))];
